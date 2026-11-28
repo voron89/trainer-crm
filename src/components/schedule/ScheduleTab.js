@@ -6,6 +6,13 @@ import { format } from 'date-fns'
 import { ru } from 'date-fns/locale'
 import { SESSION_STATUS_LABELS, SESSION_STATUS_COLORS } from '../../types'
 
+// Ответ клиента на напоминание в Telegram
+const RESPONSE_BADGE = {
+  confirmed: { cls: 'badge-green', label: '✅ Подтвердил' },
+  reschedule: { cls: 'badge-orange', label: '🔁 Просит перенос' },
+  cancelled: { cls: 'badge-red', label: '❌ Отменил' },
+}
+
 const STATUS_BADGE = {
   planned: 'badge-orange',
   completed: 'badge-green',
@@ -188,6 +195,11 @@ export default function ScheduleTab({ clientId }) {
                 <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 2 }}>
                   <span style={{ fontSize: 14, fontWeight: 500 }}>Тренировка</span>
                   <span className={`badge ${STATUS_BADGE[s.status]}`}>{SESSION_STATUS_LABELS[s.status]}</span>
+                  {s.status === 'planned' && RESPONSE_BADGE[s.client_response] && (
+                    <span className={`badge ${RESPONSE_BADGE[s.client_response].cls}`}>
+                      {RESPONSE_BADGE[s.client_response].label}
+                    </span>
+                  )}
                 </div>
                 <div style={{ display: 'flex', gap: 12, fontSize: 12, color: 'var(--text-muted)' }}>
                   <span>{format(new Date(s.scheduled_at), 'HH:mm')}</span>

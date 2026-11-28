@@ -14,6 +14,7 @@ import PaymentsTab from '../components/payments/PaymentsTab'
 import ProgramsTab from '../components/programs/ProgramsTab'
 import StatsTab from '../components/stats/StatsTab'
 import ScheduleTab from '../components/schedule/ScheduleTab'
+import TelegramLinkButton from '../components/clients/TelegramLinkButton'
 
 const TABS = [
   { id: 'programs', label: 'Программы' },
@@ -107,7 +108,8 @@ export default function ClientDetailPage() {
           </div>
 
           {/* Actions */}
-          <div style={{ display: 'flex', gap: 8 }}>
+          <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+            <TelegramLinkButton client={client} />
             <button className="btn-icon" onClick={() => setShowEdit(true)} title="Редактировать"><Edit size={15} /></button>
             <button className="btn-icon" onClick={handleDelete} title="Удалить" style={{ color: 'var(--danger)', borderColor: 'var(--danger)' }}>
               <Trash2 size={15} />

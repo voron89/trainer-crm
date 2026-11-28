@@ -1,0 +1,29 @@
+# зависимости
+node_modules/
+.pnp
+.pnp.js
+
+# сборка
+/build
+/dist
+
+# окружение — НИКОГДА не коммитить
+.env
+.env.local
+.env.development.local
+.env.test.local
+.env.production.local
+
+# Capacitor / нативные платформы
+/ios
+/android
+.capacitor/
+
+# логи и мусор
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+.DS_Store
+*.pem
+.vscode/
+.idea/

@@ -4,7 +4,7 @@ import { useAuth } from '../../hooks/useAuth'
 import { useState, useEffect } from 'react'
 import {
   LayoutDashboard, Users, Calendar,
-  CreditCard, BarChart2, LogOut, Dumbbell, Bell, MessageCircle, Send
+  CreditCard, BarChart2, LogOut, Dumbbell, Bell, MessageCircle, Send, Settings
 } from 'lucide-react'
 
 const trainerNav = [
@@ -25,6 +25,17 @@ const clientNav = [
   { to: '/my-payments', label: 'Оплаты', icon: CreditCard },
 ]
 
+// На телефоне в нижнюю панель помещается 5 пунктов, не 9.
+// Остальные разделы тренера открываются со страницы «Профиль».
+const trainerMobileNav = [
+  { to: '/dashboard', label: 'Главная', icon: LayoutDashboard },
+  { to: '/clients', label: 'Клиенты', icon: Users },
+  { to: '/schedule', label: 'Расписание', icon: Calendar },
+  { to: '/payments', label: 'Оплаты', icon: CreditCard },
+]
+
+const settingsItem = { to: '/settings', label: 'Профиль', icon: Settings }
+
 function useWindowWidth() {
   const [width, setWidth] = useState(window.innerWidth)
   useEffect(() => {
@@ -40,7 +51,9 @@ export default function Sidebar() {
   const navigate = useNavigate()
   const width = useWindowWidth()
   const isMobile = width <= 768
-  const navItems = profile?.role === 'trainer' ? trainerNav : clientNav
+  const isTrainer = profile?.role === 'trainer'
+  const navItems = isTrainer ? trainerNav : clientNav
+  const mobileItems = (isTrainer ? trainerMobileNav : clientNav).concat(settingsItem)
 
   async function handleSignOut() {
     await signOut()
@@ -62,7 +75,7 @@ export default function Sidebar() {
         zIndex: 200,
         paddingBottom: 'env(safe-area-inset-bottom, 0px)',
       }}>
-        {navItems.map(({ to, label, icon: Icon }) => (
+        {mobileItems.map(({ to, label, icon: Icon }) => (
           <NavLink key={to} to={to} style={({ isActive }) => ({
             flex: 1, display: 'flex', flexDirection: 'column',
             alignItems: 'center', justifyContent: 'center',
@@ -120,6 +133,9 @@ export default function Sidebar() {
             <div style={{ fontSize: 11, color: 'var(--text-muted)' }}>{profile?.role === 'trainer' ? 'Тренер' : 'Клиент'}</div>
           </div>
         </div>
+        <NavLink to="/settings" className="btn btn-ghost" style={{ width: '100%', justifyContent: 'flex-start', fontSize: 13, textDecoration: 'none', marginBottom: 4 }}>
+          <Settings size={15} /> Профиль
+        </NavLink>
         <button className="btn btn-ghost" style={{ width: '100%', justifyContent: 'flex-start', fontSize: 13 }} onClick={handleSignOut}>
           <LogOut size={15} /> Выйти
         </button>
