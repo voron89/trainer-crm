@@ -1,253 +1,199 @@
 // supabase/functions/smooth-action/index.ts
 //
-// Уведомления тренеру и клиентам. Два канала доставки: Telegram и APNs.
+// РАБОЧАЯ версия — скачана из Supabase 28.11.2026, это то, что сейчас задеплоено.
+// Обрабатывает: new_request, upcoming_sessions, low_balance, remind_client,
+// remind_payment, send_message, remind_all_clients, approved_client, create_user.
+// Опасные действия (create_user, send_message, ...) — только для тренера.
+// Токен бота — из секрета TELEGRAM_BOT_TOKEN.
 //
-// Что изменилось против прежней версии:
-//   1. Токен бота и chat_id больше не зашиты в код — читаются из окружения.
-//      Прежний токен утёк вместе с исходником, его надо отозвать (см. CHANGES-2.md).
-//   2. Адресат берётся из вызывающего пользователя, а не из константы.
-//      Раньше все уведомления шли в один чат — при продаже другим тренерам
-//      каждый получал бы чужие данные.
-//   3. Выборки ограничены trainer_id вызывающего.
-//   4. Добавлена доставка в APNs по токенам из push_tokens.
-//
-// Секреты:
-//   supabase secrets set TELEGRAM_BOT_TOKEN=...
-//   (плюс APNS_* — см. _shared/apns.ts)
+// Версия для App Store (APNs-пуши, без create_user) лежит в
+// supabase/drafts/smooth-action-appstore.ts — её НЕЛЬЗЯ деплоить как есть,
+// пропадёт создание аккаунтов клиентов.
 
-import { createClient } from 'https://esm.sh/@supabase/supabase-js@2.39.0'
-import { sendPush, apnsConfigured } from '../_shared/apns.ts'
+import { serve } from "https://deno.land/std@0.168.0/http/server.ts"
+import { createClient } from "https://esm.sh/@supabase/supabase-js@2"
 
-const TELEGRAM_TOKEN = Deno.env.get('TELEGRAM_BOT_TOKEN') ?? ''
+// Токен — из секрета Supabase (Edge Functions → Secrets), не из кода.
+// Прежний токен был записан здесь и утёк вместе с исходниками.
+const TELEGRAM_TOKEN = Deno.env.get("TELEGRAM_BOT_TOKEN") ?? ""
+const TRAINER_CHAT_ID = "366687870"
 const BOT_API = `https://api.telegram.org/bot${TELEGRAM_TOKEN}`
 
-const SUPABASE_URL = Deno.env.get('SUPABASE_URL')!
-const SERVICE_ROLE_KEY = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!
-const ANON_KEY = Deno.env.get('SUPABASE_ANON_KEY')!
-
-const cors = {
-  'Access-Control-Allow-Origin': '*',
-  'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
-  'Access-Control-Allow-Methods': 'POST, OPTIONS',
+const corsHeaders = {
+  "Access-Control-Allow-Origin": "*",
+  "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
+  "Access-Control-Allow-Methods": "POST, OPTIONS",
 }
 
-const json = (body: unknown, status = 200) =>
-  new Response(JSON.stringify(body), {
-    status,
-    headers: { ...cors, 'Content-Type': 'application/json' },
+async function sendTelegram(chatId: string, text: string) {
+  await fetch(`${BOT_API}/sendMessage`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ chat_id: chatId, text, parse_mode: "HTML" }),
   })
+}
 
-const admin = createClient(SUPABASE_URL, SERVICE_ROLE_KEY, {
-  auth: { autoRefreshToken: false, persistSession: false },
-})
-
-// ── Telegram ─────────────────────────────────────────────────
-
-async function sendTelegram(chatId: string | null | undefined, text: string) {
-  if (!TELEGRAM_TOKEN || !chatId) return
-  try {
-    await fetch(`${BOT_API}/sendMessage`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ chat_id: chatId, text, parse_mode: 'HTML' }),
-    })
-  } catch (e) {
-    console.error('Telegram send failed:', e)
+serve(async (req) => {
+  if (req.method === "OPTIONS") {
+    return new Response("ok", { headers: corsHeaders })
   }
-}
-
-// ── APNs ─────────────────────────────────────────────────────
-
-async function pushToUser(
-  userId: string,
-  payload: { title: string; body: string; route?: string },
-) {
-  if (!apnsConfigured) return
-
-  const { data: rows } = await admin
-    .from('push_tokens')
-    .select('token')
-    .eq('user_id', userId)
-    .eq('platform', 'ios')
-
-  const tokens = (rows ?? []).map(r => r.token as string)
-  if (!tokens.length) return
-
-  const { dead } = await sendPush(tokens, payload)
-
-  // Apple сказала, что эти устройства больше не наши — убираем,
-  // иначе список токенов растёт бесконечно
-  if (dead.length) {
-    await admin.from('push_tokens').delete().in('token', dead)
-  }
-}
-
-/** Оба канала разом. Telegram — если чат привязан, пуш — если есть устройство. */
-async function notifyUser(
-  userId: string,
-  chatId: string | null | undefined,
-  title: string,
-  telegramHtml: string,
-  pushBody: string,
-  route?: string,
-) {
-  await Promise.all([
-    sendTelegram(chatId, telegramHtml),
-    pushToUser(userId, { title, body: pushBody, route }),
-  ])
-}
-
-// ── Обработчик ───────────────────────────────────────────────
-
-Deno.serve(async req => {
-  if (req.method === 'OPTIONS') return new Response('ok', { headers: cors })
-  if (req.method !== 'POST') return json({ error: 'Method not allowed' }, 405)
 
   try {
-    const token = (req.headers.get('Authorization') ?? '').replace('Bearer ', '').trim()
-    if (!token) return json({ error: 'Не передан токен авторизации' }, 401)
-
-    const anon = createClient(SUPABASE_URL, ANON_KEY)
-    const { data: { user }, error: authError } = await anon.auth.getUser(token)
-    if (authError || !user) return json({ error: 'Недействительная сессия' }, 401)
-
-    // Профиль вызывающего: отсюда берём chat_id и роль
-    const { data: me } = await admin
-      .from('profiles')
-      .select('id, role, full_name, telegram_chat_id')
-      .eq('id', user.id)
-      .single()
-
-    const trainerId = user.id
-    const trainerChat = me?.telegram_chat_id as string | null
+    const supabase = createClient(
+      Deno.env.get("SUPABASE_URL")!,
+      Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!
+    )
 
     const { type, data } = await req.json()
 
-    // ── Новая заявка ──────────────────────────────────────────
-    if (type === 'new_request') {
-      // Заявка приходит с публичной формы, тренер указан в самой заявке
-      const targetTrainer = data?.trainer_id ?? trainerId
+    // Опасные действия — только авторизованный тренер.
+    // Без этой проверки кто угодно с публичным anon key мог создать аккаунт
+    // или сбросить пароль существующего (включая тренера) через create_user.
+    const PROTECTED = ['create_user', 'send_message', 'approved_client', 'remind_client', 'remind_payment']
+    if (PROTECTED.includes(type)) {
+      const jwt = (req.headers.get('Authorization') ?? '').replace('Bearer ', '').trim()
+      const { data: authData } = await supabase.auth.getUser(jwt)
+      const caller = authData?.user
+      const { data: callerProfile } = caller
+        ? await supabase.from('profiles').select('role').eq('id', caller.id).single()
+        : { data: null }
+      if (callerProfile?.role !== 'trainer') {
+        return new Response(JSON.stringify({ ok: false, error: 'forbidden' }), {
+          status: 403,
+          headers: { ...corsHeaders, "Content-Type": "application/json" },
+        })
+      }
+    }
 
-      const { data: target } = await admin
-        .from('profiles')
-        .select('telegram_chat_id')
-        .eq('id', targetTrainer)
-        .single()
-
-      await notifyUser(
-        targetTrainer,
-        target?.telegram_chat_id,
-        'Новая заявка',
-        `🆕 <b>Новая заявка</b>\n\n` +
-          `👤 <b>${data.full_name}</b>\n` +
-          `📧 ${data.email}\n` +
-          `📱 ${data.phone || 'не указан'}\n` +
-          `🎯 ${data.goal || 'не указана'}\n` +
-          `💬 ${data.message || ''}`,
-        `${data.full_name} оставил заявку`,
-        '/requests',
+    if (type === "new_request") {
+      await sendTelegram(TRAINER_CHAT_ID,
+        `🆕 <b>Новая заявка!</b>\n\n👤 <b>${data.full_name}</b>\n📧 ${data.email}\n📱 ${data.phone || "не указан"}\n🎯 ${data.goal || "не указана"}\n💬 ${data.message || ""}\n\n👉 Открой CRM для подтверждения`
       )
     }
 
-    // ── Тренировки на ближайшие сутки ─────────────────────────
-    if (type === 'upcoming_sessions') {
+    if (type === "upcoming_sessions") {
+      const now = new Date()
+      const in24h = new Date(now.getTime() + 24 * 60 * 60 * 1000)
+      const { data: sessions } = await supabase.from("schedule")
+        .select("*, clients(full_name)").eq("status", "planned")
+        .gte("scheduled_at", now.toISOString()).lte("scheduled_at", in24h.toISOString())
+      if (sessions?.length) {
+        let msg = `📅 <b>Тренировки на завтра:</b>\n\n`
+        for (const s of sessions) {
+          const time = new Date(s.scheduled_at).toLocaleString("ru-UA", { hour: "2-digit", minute: "2-digit", day: "numeric", month: "short" })
+          msg += `• ${s.clients?.full_name} — <b>${time}</b> (${s.duration_minutes} мин)\n`
+        }
+        await sendTelegram(TRAINER_CHAT_ID, msg)
+      } else {
+        await sendTelegram(TRAINER_CHAT_ID, `📅 Тренировок на ближайшие 24 часа нет`)
+      }
+    }
+
+    if (type === "low_balance") {
+      const { data: balances } = await supabase.from("client_session_balance")
+        .select("*").lte("sessions_remaining", 2).gte("sessions_remaining", 0)
+      if (balances?.length) {
+        let msg = `⚠️ <b>Заканчиваются тренировки:</b>\n\n`
+        for (const b of balances) msg += `• ${b.full_name} — осталось <b>${b.sessions_remaining}</b> тр.\n`
+        await sendTelegram(TRAINER_CHAT_ID, msg + `\n👉 Свяжись с клиентами`)
+      }
+    }
+
+    if (type === "remind_client" && data?.client_chat_id) {
+      await sendTelegram(data.client_chat_id,
+        `💪 <b>Напоминание о тренировке!</b>\n\nПривет, ${data.client_name}!\nЗавтра тренировка в <b>${data.time}</b> (${data.duration} мин)\n\nНе забудь воду! 🌙`)
+    }
+
+    if (type === "remind_payment" && data?.client_chat_id) {
+      await sendTelegram(data.client_chat_id,
+        `💳 <b>Напоминание об оплате</b>\n\nПривет, ${data.client_name}!\nОсталось <b>${data.remaining}</b> тренировок.\nСвяжись с тренером для продления 💪`)
+    }
+
+    if (type === "send_message" && data?.chat_id) {
+      await sendTelegram(data.chat_id, data.text)
+    }
+
+    if (type === "remind_all_clients") {
       const now = new Date()
       const in24h = new Date(now.getTime() + 24 * 60 * 60 * 1000)
 
-      const { data: sessions } = await admin
-        .from('schedule')
-        .select('*, clients(full_name)')
-        .eq('trainer_id', trainerId)
-        .eq('status', 'planned')
-        .gte('scheduled_at', now.toISOString())
-        .lte('scheduled_at', in24h.toISOString())
-        .order('scheduled_at')
+      const { data: sessions } = await supabase.from("schedule")
+        .select("*, clients(full_name, telegram_chat_id)")
+        .eq("status", "planned")
+        .gte("scheduled_at", now.toISOString())
+        .lte("scheduled_at", in24h.toISOString())
 
-      if (sessions?.length) {
-        let html = `📅 <b>Тренировки на завтра:</b>\n\n`
-        for (const s of sessions) {
-          const time = new Date(s.scheduled_at).toLocaleString('ru-UA', {
-            hour: '2-digit', minute: '2-digit', day: 'numeric', month: 'short',
-          })
-          html += `• ${s.clients?.full_name} — <b>${time}</b> (${s.duration_minutes} мин)\n`
+      for (const s of (sessions || [])) {
+        if (s.clients?.telegram_chat_id) {
+          const time = new Date(s.scheduled_at).toLocaleTimeString("uk-UA", { hour: "2-digit", minute: "2-digit" })
+          await sendTelegram(s.clients.telegram_chat_id,
+            `💪 <b>Нагадування про тренування!</b>\n\nПривіт, ${s.clients.full_name}!\nЗавтра тренування о <b>${time}</b> (${s.duration_minutes} хв)\n\nНе забудь воду та гарно виспись! 🌙`
+          )
         }
-        const first = new Date(sessions[0].scheduled_at)
-          .toLocaleString('ru-UA', { hour: '2-digit', minute: '2-digit' })
+      }
 
-        await notifyUser(
-          trainerId, trainerChat,
-          'Тренировки на завтра',
-          html,
-          `${sessions.length} занятий, первое в ${first}`,
-          '/schedule',
-        )
-      } else {
-        await sendTelegram(trainerChat, `📅 Тренировок на ближайшие 24 часа нет`)
+      const { data: balances } = await supabase
+        .from("client_session_balance")
+        .select("client_id, full_name, sessions_remaining")
+        .lte("sessions_remaining", 2)
+        .gte("sessions_remaining", 0)
+
+      for (const b of (balances || [])) {
+        const { data: client } = await supabase.from("clients")
+          .select("telegram_chat_id").eq("id", b.client_id).single()
+        if (client?.telegram_chat_id) {
+          await sendTelegram(client.telegram_chat_id,
+            `💳 <b>Нагадування про оплату</b>\n\nПривіт, ${b.full_name}!\nЗалишилось <b>${b.sessions_remaining}</b> тренувань.\nЗв'яжись з тренером для продовження 💪`
+          )
+        }
       }
     }
 
-    // ── Заканчивающиеся абонементы ────────────────────────────
-    if (type === 'low_balance') {
-      const { data: myClients } = await admin
-        .from('clients')
-        .select('id')
-        .eq('trainer_id', trainerId)
-
-      const ids = (myClients ?? []).map(c => c.id)
-
-      const { data: balances } = ids.length
-        ? await admin
-            .from('client_session_balance')
-            .select('*')
-            .in('client_id', ids)
-            .lte('sessions_remaining', 2)
-            .gte('sessions_remaining', 0)
-        : { data: [] as any[] }
-
-      if (balances?.length) {
-        let html = `⚠️ <b>Заканчиваются тренировки:</b>\n\n`
-        for (const b of balances) html += `• ${b.full_name} — осталось <b>${b.sessions_remaining}</b> тр.\n`
-
-        await notifyUser(
-          trainerId, trainerChat,
-          'Заканчиваются абонементы',
-          html + `\n👉 Свяжитесь с клиентами`,
-          `У ${balances.length} клиентов осталось меньше трёх занятий`,
-          '/payments',
+    if (type === "approved_client") {
+      const { client_chat_id, client_name, login_url, login_email, login_password } = data
+      if (client_chat_id) {
+        await sendTelegram(client_chat_id,
+          `🎉 <b>Вітаємо, ${client_name}!</b>\n\nТренер підтвердив вашу заявку.\n\nВаш доступ до особистого кабінету:\n🔗 ${login_url}\n📧 Логін: <code>${login_email}</code>\n🔑 Пароль: <code>${login_password}</code>\n\nРекомендуємо змінити пароль після першого входу 💪`
         )
-      } else {
-        await sendTelegram(trainerChat, `✅ У всех клиентов достаточно тренировок`)
       }
     }
 
-    // ── Напоминания клиенту ───────────────────────────────────
-    if (type === 'remind_client') {
-      await notifyUser(
-        data?.client_profile_id,
-        data?.client_chat_id,
-        'Напоминание о тренировке',
-        `💪 <b>Напоминание о тренировке</b>\n\nПривет, ${data.client_name}!\n` +
-          `Завтра тренировка в <b>${data.time}</b> (${data.duration} мин)\n\nНе забудь воду!`,
-        `Завтра в ${data.time}, ${data.duration} мин`,
-        '/my-schedule',
-      )
+    if (type === "create_user") {
+      const { email, password, full_name } = data
+
+      let { data: userData, error } = await supabase.auth.admin.createUser({
+        email,
+        password,
+        email_confirm: true,
+        user_metadata: { full_name, role: 'client' }
+      })
+
+      if (error?.message?.includes('already been registered') || error?.message?.includes('already exists')) {
+        const { data: users } = await supabase.auth.admin.listUsers()
+        const existing = users?.users?.find((u: any) => u.email === email)
+        // Пароль тренера через эту функцию не сбрасывается никогда
+        const { data: existingProfile } = existing
+          ? await supabase.from('profiles').select('role').eq('id', existing.id).single()
+          : { data: null }
+        if (existing && existingProfile?.role !== 'trainer') {
+          await supabase.auth.admin.updateUserById(existing.id, { password, email_confirm: true })
+          userData = { user: existing }
+          error = null
+        }
+      }
+
+      return new Response(JSON.stringify({ ok: !error, user_id: userData?.user?.id, error: error?.message }), {
+        headers: { ...corsHeaders, "Content-Type": "application/json" },
+      })
     }
 
-    if (type === 'remind_payment') {
-      await notifyUser(
-        data?.client_profile_id,
-        data?.client_chat_id,
-        'Напоминание об оплате',
-        `💳 <b>Напоминание об оплате</b>\n\nПривет, ${data.client_name}!\n` +
-          `Осталось <b>${data.remaining}</b> тренировок.\nСвяжитесь с тренером для продления`,
-        `Осталось ${data.remaining} тренировок`,
-        '/my-payments',
-      )
-    }
-
-    return json({ ok: true, apns: apnsConfigured })
+    return new Response(JSON.stringify({ ok: true }), {
+      headers: { ...corsHeaders, "Content-Type": "application/json" },
+    })
   } catch (e) {
-    console.error('smooth-action error:', e)
-    return json({ error: 'Внутренняя ошибка сервера' }, 500)
+    return new Response(JSON.stringify({ error: e.message }), {
+      status: 500,
+      headers: { ...corsHeaders, "Content-Type": "application/json" },
+    })
   }
 })
