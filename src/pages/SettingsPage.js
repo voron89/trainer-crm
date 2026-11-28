@@ -38,6 +38,21 @@ export default function SettingsPage() {
   const [chatSaved, setChatSaved] = useState(false)
 
   const isTrainer = profile?.role === 'trainer'
+  const [tgCode, setTgCode] = useState(null)
+
+  // Код привязки к Telegram-боту. Лежит в отдельной таблице под RLS;
+  // если строки ещё нет (новый тренер) — создаём.
+  useEffect(() => {
+    if (!isTrainer || !user?.id) return
+    ;(async () => {
+      let { data } = await supabase.from('tg_trainer_links').select('code').eq('trainer_id', user.id).maybeSingle()
+      if (!data) {
+        await supabase.from('tg_trainer_links').insert({ trainer_id: user.id })
+        ;({ data } = await supabase.from('tg_trainer_links').select('code').eq('trainer_id', user.id).maybeSingle())
+      }
+      setTgCode(data?.code ?? null)
+    })()
+  }, [isTrainer, user?.id])
 
   useEffect(() => {
     setChatId(profile?.telegram_chat_id || '')
@@ -147,9 +162,9 @@ export default function SettingsPage() {
 
         {isTrainer && (
           <>
-            {tgLink('t', profile?.tg_link_code) && (
+            {tgLink('t', tgCode) && (
               <div style={{ marginBottom: 16 }}>
-                <a className="btn btn-primary" href={tgLink('t', profile.tg_link_code)} target="_blank" rel="noreferrer">
+                <a className="btn btn-primary" href={tgLink('t', tgCode)} target="_blank" rel="noreferrer">
                   {profile?.telegram_chat_id ? 'Переподключить Telegram-бота' : 'Подключить Telegram-бота'}
                 </a>
                 <p style={{ color: 'var(--text-muted)', fontSize: 12, marginTop: 8, lineHeight: 1.5 }}>

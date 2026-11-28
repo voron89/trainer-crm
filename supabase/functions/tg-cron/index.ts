@@ -5,13 +5,16 @@
 //   ?job=reminders — каждые 10 мин: напоминание клиенту за 2 часа с кнопками
 //   ?job=morning   — каждый час: в 8:00 по Киеву тренер получает план на день
 //
+//   ?job=setup     — один раз после деплоя: вебхук и меню команд бота
+//
 // Деплой:
 //   supabase functions deploy tg-cron --no-verify-jwt
-// Защита — заголовок x-cron-secret, равный секрету TG_CRON_SECRET.
+// Секрет для вызова не нужен: все задачи идемпотентны. Напоминание по
+// тренировке уходит один раз (reminder_sent_at), сводка — раз в сутки
+// (profiles.tg_digest_sent_on), так что лишний вызов ничего не продублирует.
 
-import { admin, send, esc, fmtTime, kyivHour, buildDayDigest, reminderKeyboard } from '../_shared/telegram.ts'
+import { admin, tg, send, esc, fmtTime, kyivHour, buildDayDigest, reminderKeyboard, webhookSecret, TZ } from '../_shared/telegram.ts'
 
-const CRON_SECRET = Deno.env.get('TG_CRON_SECRET') ?? ''
 const REMIND_BEFORE_MIN = Number(Deno.env.get('TG_REMIND_BEFORE_MIN') ?? 120)
 const MORNING_HOUR = Number(Deno.env.get('TG_MORNING_HOUR') ?? 8)
 
@@ -69,8 +72,10 @@ async function runReminders() {
 
 // ── Утренняя сводка тренеру ──────────────────────────────────
 
-async function runMorning(force: boolean) {
-  if (!force && kyivHour() !== MORNING_HOUR) return { skipped: 'not morning' }
+async function runMorning() {
+  if (kyivHour() !== MORNING_HOUR) return { skipped: 'not morning' }
+
+  const today = new Date().toLocaleDateString('en-CA', { timeZone: TZ }) // YYYY-MM-DD по Киеву
 
   const { data: trainers } = await admin
     .from('profiles')
@@ -81,6 +86,16 @@ async function runMorning(force: boolean) {
   let sent = 0
   for (const t of trainers ?? []) {
     if (t.notify_telegram === false) continue
+
+    // Забираем право на сегодняшнюю сводку: второй вызов в тот же день строку не найдёт
+    const { data: claimed } = await admin
+      .from('profiles')
+      .update({ tg_digest_sent_on: today })
+      .eq('id', t.id)
+      .or(`tg_digest_sent_on.is.null,tg_digest_sent_on.lt.${today}`)
+      .select('id')
+    if (!claimed?.length) continue
+
     const digest = await buildDayDigest(t.id, 0)
     if (!digest.count) continue // в выходной без тренировок не беспокоим
     await send(t.telegram_chat_id, `☀️ Доброе утро!\n\n${digest.text}`)
@@ -89,19 +104,38 @@ async function runMorning(force: boolean) {
   return { sent }
 }
 
+// ── Регистрация вебхука и меню команд ────────────────────────
+// Один раз после деплоя: ?job=setup. Токен бота не покидает Supabase.
+
+async function runSetup() {
+  const base = Deno.env.get('SUPABASE_URL')!
+  const webhook = await tg('setWebhook', {
+    url: `${base}/functions/v1/tg-bot`,
+    secret_token: await webhookSecret(),
+    allowed_updates: ['message', 'callback_query'],
+    drop_pending_updates: true,
+  })
+  const commands = await tg('setMyCommands', {
+    commands: [
+      { command: 'today', description: 'Тренировки сегодня' },
+      { command: 'tomorrow', description: 'Тренировки завтра' },
+      { command: 'next', description: 'Моя ближайшая тренировка' },
+    ],
+  })
+  const me = await tg('getMe', {})
+  return { webhook: webhook?.ok, commands: commands?.ok, bot: me?.result?.username ?? null }
+}
+
 // ── Вход ─────────────────────────────────────────────────────
 
 Deno.serve(async req => {
-  if (!CRON_SECRET || req.headers.get('x-cron-secret') !== CRON_SECRET) {
-    return json({ error: 'forbidden' }, 403)
-  }
-
   const url = new URL(req.url)
   const job = url.searchParams.get('job')
 
   try {
     if (job === 'reminders') return json(await runReminders())
-    if (job === 'morning') return json(await runMorning(url.searchParams.get('force') === '1'))
+    if (job === 'morning') return json(await runMorning())
+    if (job === 'setup') return json(await runSetup())
     return json({ error: 'unknown job' }, 400)
   } catch (e) {
     console.error('tg-cron error:', e)

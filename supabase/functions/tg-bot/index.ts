@@ -10,12 +10,10 @@
 //   любой другой текст клиента пересылается тренеру
 //
 // Деплой без проверки JWT — Telegram его не передаёт, вместо этого
-// проверяется секрет вебхука:
+// проверяется секрет вебхука (выводится из токена бота, см. _shared):
 //   supabase functions deploy tg-bot --no-verify-jwt
 
-import { admin, tg, send, esc, fmtTime, fmtDate, buildDayDigest } from '../_shared/telegram.ts'
-
-const WEBHOOK_SECRET = Deno.env.get('TG_WEBHOOK_SECRET') ?? ''
+import { admin, tg, send, esc, fmtTime, fmtDate, buildDayDigest, webhookSecret, botConfigured } from '../_shared/telegram.ts'
 
 const RESPONSE_TEXT: Record<string, { client: string; trainer: string }> = {
   confirmed: { client: '✅ Отлично, жду тебя!', trainer: '✅ подтвердил(а)' },
@@ -82,13 +80,21 @@ async function handleStart(chatId: string, payload: string) {
   }
 
   if (payload.startsWith('t_')) {
-    const { data: trainer } = await admin
-      .from('profiles')
-      .update({ telegram_chat_id: chatId })
-      .eq('tg_link_code', payload.slice(2))
-      .eq('role', 'trainer')
-      .select('full_name')
+    const { data: link } = await admin
+      .from('tg_trainer_links')
+      .select('trainer_id')
+      .eq('code', payload.slice(2))
       .maybeSingle()
+
+    const { data: trainer } = link
+      ? await admin
+          .from('profiles')
+          .update({ telegram_chat_id: chatId })
+          .eq('id', link.trainer_id)
+          .eq('role', 'trainer')
+          .select('full_name')
+          .maybeSingle()
+      : { data: null }
 
     if (!trainer) return send(chatId, 'Ссылка недействительна. Открой её заново из настроек CRM.')
 
@@ -201,7 +207,7 @@ async function handleMessage(msg: any) {
 Deno.serve(async req => {
   if (req.method !== 'POST') return new Response('ok')
 
-  if (!WEBHOOK_SECRET || req.headers.get('x-telegram-bot-api-secret-token') !== WEBHOOK_SECRET) {
+  if (!botConfigured() || req.headers.get('x-telegram-bot-api-secret-token') !== await webhookSecret()) {
     return new Response('forbidden', { status: 403 })
   }
 

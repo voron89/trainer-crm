@@ -24,46 +24,29 @@
 | `src/pages/SettingsPage.js` | + «Подключить Telegram-бота» (ручной ввод Chat ID оставлен) |
 | `src/components/schedule/ScheduleTab.js` | + бейдж ответа клиента |
 
-## Установка (из папки проекта)
+## Установка
 
-```bash
-# 1. Секреты. Токен бота, если уже задан, не трогай
-WH=$(openssl rand -hex 32); CRON=$(openssl rand -hex 32)
-echo "webhook: $WH"; echo "cron: $CRON"   # сохрани оба, понадобятся в шагах 3 и 4
-supabase secrets set TG_WEBHOOK_SECRET=$WH TG_CRON_SECRET=$CRON
+Нужен один секрет: токен бота. Секрет вебхука выводится из него автоматически, а плановым задачам секрет не нужен.
 
-# 2. Деплой. Без JWT: Telegram и pg_cron его не передают, защита идёт через секреты
-supabase functions deploy tg-bot  --no-verify-jwt
-supabase functions deploy tg-cron --no-verify-jwt
-
-# 3. SQL. В sql/03_telegram_bot.sql замени <PROJECT_REF> и <CRON_SECRET>,
-#    потом выполни файл в Supabase → SQL Editor
-
-# 4. Вебхук: подставь токен бота, ref проекта и TG_WEBHOOK_SECRET
-curl -s "https://api.telegram.org/bot<TOKEN>/setWebhook" \
-  -d url="https://<PROJECT_REF>.supabase.co/functions/v1/tg-bot" \
-  -d secret_token="<TG_WEBHOOK_SECRET>" \
-  -d 'allowed_updates=["message","callback_query"]'
-
-# 5. Меню команд в боте (необязательно)
-curl -s "https://api.telegram.org/bot<TOKEN>/setMyCommands" -H 'Content-Type: application/json' \
-  -d '{"commands":[{"command":"today","description":"Тренировки сегодня"},{"command":"tomorrow","description":"Тренировки завтра"},{"command":"next","description":"Моя ближайшая тренировка"}]}'
-
-# 6. Фронт: username бота без @
-echo "REACT_APP_TG_BOT_USERNAME=имя_бота" >> .env
-#    То же значение добавь в Vercel → Settings → Environment Variables и сделай redeploy
-```
+1. Supabase → Edge Functions → Secrets: `TELEGRAM_BOT_TOKEN` = токен из @BotFather.
+2. Деплой функций с выключенной проверкой JWT:
+   ```bash
+   supabase functions deploy tg-bot  --no-verify-jwt
+   supabase functions deploy tg-cron --no-verify-jwt
+   ```
+   Или через панель: Edge Functions → Deploy new function → Via editor. Взять однофайловые сборки из `supabase/functions/_bundles/`, Verify JWT выключить.
+3. Выполнить `sql/03_telegram_bot.sql` в SQL Editor.
+4. Зарегистрировать вебхук и меню команд. Достаточно открыть в браузере
+   `https://lejlmcxmakovejlgupcu.supabase.co/functions/v1/tg-cron?job=setup`.
+   Ответ должен быть `{"webhook":true,"commands":true,...}`.
+5. Во фронте нужна переменная `REACT_APP_TG_BOT_USERNAME=VoronovskiyLabBot` (в `.env` и в Vercel).
 
 ## Проверка
 
-1. CRM → Настройки → «Подключить Telegram-бота» → Start. Должен прийти ответ «Чат привязан».
-2. Отправь `/today` — придёт список на сегодня.
-3. Карточка клиента → «Ссылка на бота». Открой ссылку со второго аккаунта: тренеру придёт «подключился к боту».
+1. CRM → Настройки → «Подключить Telegram-бота» → Start. Бот должен ответить «Чат привязан».
+2. Отправь боту `/today`.
+3. Карточка клиента → «Ссылка на бота» → открой ссылку со второго аккаунта.
 4. Поставь этому клиенту тренировку через 1,5 часа. Напоминание придёт в течение 10 минут.
-5. Сводку можно проверить без ожидания утра:
-   ```bash
-   curl -s "https://<PROJECT_REF>.supabase.co/functions/v1/tg-cron?job=morning&force=1" -H "x-cron-secret: <CRON_SECRET>"
-   ```
 
 ## Настройки (секреты, необязательно)
 

@@ -37,6 +37,18 @@ export async function tg(method: string, body: Record<string, unknown>) {
   }
 }
 
+/**
+ * Секрет вебхука выводится из токена бота — отдельно вводить его не нужно.
+ * Telegram присылает его в заголовке каждого апдейта, чужой POST его не знает.
+ */
+export async function webhookSecret() {
+  const data = new TextEncoder().encode(`tg-webhook:${TOKEN}`)
+  const hash = await crypto.subtle.digest('SHA-256', data)
+  return Array.from(new Uint8Array(hash)).map(b => b.toString(16).padStart(2, '0')).join('')
+}
+
+export const botConfigured = () => !!TOKEN
+
 export const send = (chatId: string | number, text: string, extra: Record<string, unknown> = {}) =>
   tg('sendMessage', { chat_id: chatId, text, parse_mode: 'HTML', ...extra })
 
