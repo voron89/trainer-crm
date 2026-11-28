@@ -2,7 +2,7 @@
 import { useState, useEffect } from 'react'
 import { useAuth } from '../hooks/useAuth'
 import { supabase } from '../lib/supabase'
-import { Check, X, Copy, Send, RefreshCw } from 'lucide-react'
+import { Copy, Send, RefreshCw } from 'lucide-react'
 
 function generatePassword() {
   const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghjkmnpqrstuvwxyz23456789'
@@ -15,7 +15,6 @@ export default function BulkCreatePage() {
   const [results, setResults] = useState({})
   const [loading, setLoading] = useState(true)
   const [creating, setCreating] = useState(false)
-  const [showPass, setShowPass] = useState({})
   const [sending, setSending] = useState({})
 
   useEffect(() => {
@@ -26,7 +25,7 @@ export default function BulkCreatePage() {
     setLoading(true)
     const { data } = await supabase
       .from('clients')
-      .select('id, full_name, email, phone, login_email, login_password, telegram_chat_id')
+      .select('id, full_name, email, phone, login_email, telegram_chat_id')
       .eq('trainer_id', profile.id)
       .order('full_name')
     setClients(data || [])
@@ -73,21 +72,43 @@ export default function BulkCreatePage() {
 
       if (data.ok && data.user_id) {
         // Обновляем клиента
+        // Пароль в базе не храним — он есть только в этой сессии
         await supabase.from('clients').update({
           profile_id: data.user_id,
           login_email: emailToUse,
-          login_password: password,
         }).eq('id', client.id)
 
         setResults(prev => ({ ...prev, [client.id]: { status: 'done', email: emailToUse, password } }))
         setClients(prev => prev.map(c => c.id === client.id
-          ? { ...c, profile_id: data.user_id, login_email: emailToUse, login_password: password }
+          ? { ...c, profile_id: data.user_id, login_email: emailToUse }
           : c))
       } else {
         setResults(prev => ({ ...prev, [client.id]: { status: 'error', error: data.error || 'Ошибка', email: emailToUse, password } }))
       }
     } catch (e) {
       setResults(prev => ({ ...prev, [client.id]: { status: 'error', error: e.message, email: emailToUse, password } }))
+    }
+  }
+
+  // Новый пароль для клиента, у которого доступ уже есть: create_user
+  // по существующему email сбрасывает пароль (только для клиентов).
+  async function resetPassword(client) {
+    const password = generatePassword()
+    const email = client.login_email
+    setResults(prev => ({ ...prev, [client.id]: { status: 'creating', email, password } }))
+    try {
+      const { data: { session } } = await supabase.auth.getSession()
+      const res = await fetch(`${process.env.REACT_APP_SUPABASE_URL}/functions/v1/smooth-action`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${session?.access_token}` },
+        body: JSON.stringify({ type: 'create_user', data: { email, password, full_name: client.full_name } }),
+      })
+      const data = await res.json()
+      setResults(prev => ({ ...prev, [client.id]: data.ok
+        ? { status: 'done', email, password }
+        : { status: 'error', error: data.error || 'Ошибка', email } }))
+    } catch (e) {
+      setResults(prev => ({ ...prev, [client.id]: { status: 'error', error: e.message, email } }))
     }
   }
 
@@ -102,21 +123,24 @@ export default function BulkCreatePage() {
   }
 
   function copyCredentials(client) {
-    const r = results[client.id] || client
+    const r = results[client.id] || {}
     const email = r.email || client.login_email
-    const password = r.password || client.login_password
+    const password = r.password
+    if (!password) return
     navigator.clipboard.writeText(
       `Добрий день, ${client.full_name}!\n\nВаш доступ в особистий кабінет:\n🔗 https://voronovskiy-lab-crm.vercel.app/login\n📧 Логін: ${email}\n🔑 Пароль: ${password}\n\nРекомендую змінити пароль після першого входу 💪`
     )
   }
 
   async function sendTelegram(client) {
-    const telegram = client.email?.trim().startsWith('@') ? client.email.trim() : null
-    if (!telegram) { alert('Немає Telegram у клієнта'); return }
+    // Писать можно только по chat_id: бот не может начать диалог по @username
+    const telegram = client.telegram_chat_id
+    if (!telegram) { alert('Клієнт ще не підключив бота'); return }
 
-    const r = results[client.id] || client
+    const r = results[client.id] || {}
     const email = r.email || client.login_email
-    const password = r.password || client.login_password
+    const password = r.password
+    if (!password) return
 
     setSending(prev => ({ ...prev, [client.id]: true }))
     try {
@@ -227,22 +251,31 @@ export default function BulkCreatePage() {
                   <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>
                     📧 {client.login_email}
                   </div>
-                  {showPass[client.id] && (
-                    <div style={{ fontSize: 12, color: 'var(--text-secondary)', marginTop: 2 }}>
-                      🔑 {client.login_password}
+                  {results[client.id]?.status === 'done' && (
+                    <div style={{ fontSize: 12, color: 'var(--success)', marginTop: 2 }}>
+                      🔑 {results[client.id].password} — новый пароль, сохраните или отправьте сейчас
                     </div>
+                  )}
+                  {results[client.id]?.status === 'error' && (
+                    <div style={{ fontSize: 12, color: 'var(--danger)', marginTop: 2 }}>✗ {results[client.id].error}</div>
                   )}
                 </div>
                 <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
-                  <button className="btn-icon" onClick={() => setShowPass(p => ({ ...p, [client.id]: !p[client.id] }))}>
-                    {showPass[client.id] ? <X size={13} /> : '👁'}
-                  </button>
-                  <button className="btn btn-secondary btn-sm" onClick={() => copyCredentials(client)}>
-                    <Copy size={13} />
-                  </button>
-                  {client.telegram_chat_id && (
-                    <button className="btn btn-primary btn-sm" onClick={() => sendTelegram(client)} disabled={sending[client.id]}>
-                      <Send size={13} /> {sending[client.id] ? '...' : 'TG'}
+                  {results[client.id]?.status === 'done' ? (
+                    <>
+                      <button className="btn btn-secondary btn-sm" onClick={() => copyCredentials(client)}>
+                        <Copy size={13} />
+                      </button>
+                      {client.telegram_chat_id && (
+                        <button className="btn btn-primary btn-sm" onClick={() => sendTelegram(client)} disabled={sending[client.id]}>
+                          <Send size={13} /> {sending[client.id] ? '...' : 'TG'}
+                        </button>
+                      )}
+                    </>
+                  ) : (
+                    <button className="btn btn-secondary btn-sm" onClick={() => resetPassword(client)}
+                      disabled={results[client.id]?.status === 'creating'}>
+                      <RefreshCw size={13} /> {results[client.id]?.status === 'creating' ? '...' : 'Новый пароль'}
                     </button>
                   )}
                 </div>

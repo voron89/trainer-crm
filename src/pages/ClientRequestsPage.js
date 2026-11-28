@@ -3,7 +3,7 @@ import { useState, useEffect } from 'react'
 import { useAuth } from '../hooks/useAuth'
 import { supabase } from '../lib/supabase'
 import { useClients } from '../hooks/useClients'
-import { Check, X, Clock, Copy, UserPlus, Mail, Trash2, Eye, EyeOff, Send } from 'lucide-react'
+import { Check, X, Clock, Copy, UserPlus, Mail, Trash2 } from 'lucide-react'
 import { format } from 'date-fns'
 import { ru } from 'date-fns/locale'
 import { GOAL_LABELS } from '../types'
@@ -33,8 +33,6 @@ export default function ClientRequestsPage() {
   const [inviteLink, setInviteLink] = useState('')
   const [copiedLink, setCopiedLink] = useState(false)
   const [approvedInfo, setApprovedInfo] = useState(null)
-  const [showCredentials, setShowCredentials] = useState({})
-  const [sendingTelegram, setSendingTelegram] = useState(null)
 
   useEffect(() => {
     if (profile) {
@@ -106,13 +104,14 @@ export default function ClientRequestsPage() {
           status: 'approved',
           login_url: loginUrl,
           login_email: emailToUse,
-          login_password: password,
+          // Пароль в базе не храним: показываем один раз ниже.
+          // Потерялся — новый выдаётся в разделе «Доступы».
         })
         .eq('id', req.id)
 
       setRequests(prev => prev.map(r => r.id === req.id ? {
         ...r, status: 'approved',
-        login_url: loginUrl, login_email: emailToUse, login_password: password
+        login_url: loginUrl, login_email: emailToUse
       } : r))
 
       setApprovedInfo({ name: req.full_name, email: emailToUse, password, loginUrl, telegram: req.telegram })
@@ -159,44 +158,6 @@ export default function ClientRequestsPage() {
     setRequests(prev => prev.filter(r => r.id !== id))
   }
 
-  async function sendViaTelegram(req) {
-    if (!req.telegram) {
-      alert('У клиента не указан Telegram')
-      return
-    }
-    setSendingTelegram(req.id)
-    try {
-      const text = `🎉 Ваш доступ в личный кабинет тренера!\n\n🔗 Ссылка: ${req.login_url}\n📧 Логин: ${req.login_email}\n🔑 Пароль: ${req.login_password}\n\nРекомендуем сменить пароль после первого входа 💪`
-
-      // send_message доступен только тренеру — нужен токен сессии, не anon key
-      const { data: { session: tgSess } } = await supabase.auth.getSession()
-      await fetch(`${process.env.REACT_APP_SUPABASE_URL}/functions/v1/smooth-action`, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'Authorization': `Bearer ${tgSess?.access_token}`,
-        },
-        body: JSON.stringify({
-          type: 'send_message',
-          data: { chat_id: req.telegram, text }
-        }),
-      })
-      alert('✅ Данные отправлены в Telegram!')
-    } catch (e) {
-      alert('Ошибка отправки')
-    }
-    setSendingTelegram(null)
-  }
-
-  function copyCredentials(req) {
-    const text = `Доступ в личный кабинет:\n🔗 ${req.login_url}\n📧 Логин: ${req.login_email}\n🔑 Пароль: ${req.login_password}`
-    navigator.clipboard.writeText(text)
-  }
-
-  function toggleCredentials(id) {
-    setShowCredentials(prev => ({ ...prev, [id]: !prev[id] }))
-  }
-
   if (loading) return <div className="loading-spinner"><div className="spinner" /></div>
 
   return (
@@ -240,6 +201,10 @@ export default function ClientRequestsPage() {
             <div>🔑 <strong>Пароль:</strong> {approvedInfo.password}</div>
             {approvedInfo.telegram && <div>💬 <strong>Telegram:</strong> {approvedInfo.telegram}</div>}
           </div>
+          <p style={{ fontSize: 12, color: 'var(--warning)', marginBottom: 12 }}>
+            Пароль показан один раз и нигде не сохраняется — скопируйте или отправьте его сейчас.
+            Если потеряется, новый можно выдать в разделе «Доступы».
+          </p>
           <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
             <button className="btn btn-primary btn-sm" onClick={() => navigator.clipboard.writeText(`Доступ в личный кабинет:\n🔗 ${approvedInfo.loginUrl}\n📧 Логин: ${approvedInfo.email}\n🔑 Пароль: ${approvedInfo.password}`)}>
               <Copy size={13} /> Скопировать данные
@@ -283,37 +248,12 @@ export default function ClientRequestsPage() {
                     </div>
                   )}
 
-                  {/* Данные для входа у одобренных */}
+                  {/* Данные для входа у одобренных: только логин, пароль не храним */}
                   {req.status === 'approved' && req.login_email && (
-                    <div style={{ background: 'rgba(34,197,94,0.08)', border: '1px solid rgba(34,197,94,0.2)', borderRadius: 8, padding: '10px 14px', marginTop: 8 }}>
-                      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 6 }}>
-                        <span style={{ fontSize: 12, fontWeight: 600, color: 'var(--success)' }}>Данные для входа</span>
-                        <button onClick={() => toggleCredentials(req.id)} style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--text-muted)', display: 'flex', gap: 4, alignItems: 'center', fontSize: 12 }}>
-                          {showCredentials[req.id] ? <><EyeOff size={13} /> Скрыть</> : <><Eye size={13} /> Показать</>}
-                        </button>
-                      </div>
-                      {showCredentials[req.id] && (
-                        <div style={{ fontFamily: 'monospace', fontSize: 12, lineHeight: 1.8, color: 'var(--text-secondary)' }}>
-                          <div>📧 {req.login_email}</div>
-                          <div>🔑 {req.login_password}</div>
-                        </div>
-                      )}
-                      <div style={{ display: 'flex', gap: 8, marginTop: 8, flexWrap: 'wrap' }}>
-                        <button className="btn btn-secondary btn-sm" style={{ fontSize: 12 }} onClick={() => copyCredentials(req)}>
-                          <Copy size={12} /> Скопировать
-                        </button>
-                        {req.telegram && (
-                          <button className="btn btn-primary btn-sm" style={{ fontSize: 12 }}
-                            onClick={() => sendViaTelegram(req)}
-                            disabled={sendingTelegram === req.id}>
-                            <Send size={12} /> {sendingTelegram === req.id ? 'Отправка...' : 'Отправить в Telegram'}
-                          </button>
-                        )}
-                        <a href={`mailto:${req.login_email}?subject=Доступ в личный кабинет&body=Добрый день!%0A%0AВаш доступ:%0A🔗 ${req.login_url}%0A📧 ${req.login_email}%0A🔑 ${req.login_password}`}
-                          className="btn btn-secondary btn-sm" style={{ fontSize: 12 }}>
-                          <Mail size={12} /> Email
-                        </a>
-                      </div>
+                    <div style={{ background: 'rgba(34,197,94,0.08)', border: '1px solid rgba(34,197,94,0.2)', borderRadius: 8, padding: '10px 14px', marginTop: 8, fontSize: 12, color: 'var(--text-secondary)' }}>
+                      <div style={{ fontWeight: 600, color: 'var(--success)', marginBottom: 4 }}>Доступ выдан</div>
+                      <div style={{ fontFamily: 'monospace' }}>📧 {req.login_email}</div>
+                      <div style={{ marginTop: 4 }}>Новый пароль — в разделе «Доступы»</div>
                     </div>
                   )}
                 </div>
