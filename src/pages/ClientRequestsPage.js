@@ -168,11 +168,13 @@ export default function ClientRequestsPage() {
     try {
       const text = `🎉 Ваш доступ в личный кабинет тренера!\n\n🔗 Ссылка: ${req.login_url}\n📧 Логин: ${req.login_email}\n🔑 Пароль: ${req.login_password}\n\nРекомендуем сменить пароль после первого входа 💪`
 
+      // send_message доступен только тренеру — нужен токен сессии, не anon key
+      const { data: { session: tgSess } } = await supabase.auth.getSession()
       await fetch(`${process.env.REACT_APP_SUPABASE_URL}/functions/v1/smooth-action`, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
-          'Authorization': `Bearer ${process.env.REACT_APP_SUPABASE_ANON_KEY}`,
+          'Authorization': `Bearer ${tgSess?.access_token}`,
         },
         body: JSON.stringify({
           type: 'send_message',
