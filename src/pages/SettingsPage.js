@@ -169,7 +169,7 @@ export default function SettingsPage() {
                 </a>
                 <p style={{ color: 'var(--text-muted)', fontSize: 12, marginTop: 8, lineHeight: 1.5 }}>
                   Откроется бот — нажмите «Start», чат привяжется сам. Каждое утро
-                  в 8:00 будет приходить план на день.
+                  будет приходить план на день.
                 </p>
               </div>
             )}

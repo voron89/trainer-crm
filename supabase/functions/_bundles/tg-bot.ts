@@ -243,7 +243,7 @@ async function handleStart(chatId: string, payload: string) {
 
     return send(chatId,
       `✅ Готово, ${esc(trainer.full_name)}! Чат привязан к CRM.\n\n` +
-      `Каждое утро в 8:00 пришлю план на день.\n` +
+      `Каждое утро в ${Deno.env.get('TG_MORNING_HOUR') ?? 8}:00 пришлю план на день.\n` +
       `/today — тренировки сегодня\n/tomorrow — завтра`)
   }
 
