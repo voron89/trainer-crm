@@ -7,13 +7,15 @@ import interactionPlugin from '@fullcalendar/interaction'
 import { useSchedule } from '../hooks/useSchedule'
 import { useClients } from '../hooks/useClients'
 import { format } from 'date-fns'
-import { Plus, X, Check, Clock, Ban, Upload } from 'lucide-react'
+import { Plus, X, Check, Clock, Ban, Upload, CalendarRange } from 'lucide-react'
 import { SESSION_STATUS_LABELS, SESSION_STATUS_COLORS } from '../types'
 import IcsImport from '../components/schedule/IcsImport'
+import BulkScheduleModal from '../components/schedule/BulkScheduleModal'
 import { supabase } from '../lib/supabase'
 
 export default function SchedulePage() {
-  const { sessions, loading, addSession, updateSession } = useSchedule()
+  const { sessions, loading, addSession, updateSession, refetch } = useSchedule()
+  const [showBulk, setShowBulk] = useState(false)
   const { clients } = useClients()
   const calRef = useRef(null)
   const [selectedSession, setSelectedSession] = useState(null)
@@ -129,6 +131,9 @@ export default function SchedulePage() {
           <button className="btn btn-secondary" onClick={() => setShowImport(true)}>
             <Upload size={15} /> Импорт .ics
           </button>
+          <button className="btn btn-secondary" onClick={() => setShowBulk(true)}>
+            <CalendarRange size={15} /> Серия
+          </button>
           <button className="btn btn-primary" onClick={() => setShowAddModal(true)}>
             <Plus size={16} /> Добавить
           </button>
@@ -155,6 +160,14 @@ export default function SchedulePage() {
           eventResize={handleEventResize}
         />
       </div>
+
+      {showBulk && (
+        <BulkScheduleModal
+          clients={clients}
+          onClose={() => setShowBulk(false)}
+          onDone={() => refetch()}
+        />
+      )}
 
       {/* Add modal */}
       {showAddModal && (

@@ -1,7 +1,8 @@
 // src/components/schedule/ScheduleTab.js
 import { useState } from 'react'
 import { useSchedule } from '../../hooks/useSchedule'
-import { Plus, Calendar, Check, Clock, Ban, Trash2, Edit2, X } from 'lucide-react'
+import { Plus, Calendar, Check, Clock, Ban, Trash2, Edit2, X, CalendarRange } from 'lucide-react'
+import BulkScheduleModal from './BulkScheduleModal'
 import { format } from 'date-fns'
 import { ru } from 'date-fns/locale'
 import { SESSION_STATUS_LABELS, SESSION_STATUS_COLORS } from '../../types'
@@ -102,7 +103,8 @@ function EditSessionModal({ session, onClose, onSave }) {
 }
 
 export default function ScheduleTab({ clientId }) {
-  const { sessions, loading, addSession, updateSession, deleteSession } = useSchedule(clientId)
+  const { sessions, loading, addSession, updateSession, deleteSession, refetch } = useSchedule(clientId)
+  const [showBulk, setShowBulk] = useState(false)
   const [showForm, setShowForm] = useState(false)
   const [editingSession, setEditingSession] = useState(null)
   const [form, setForm] = useState({ date: '', time: '10:00', duration_minutes: 60, trainer_comment: '' })
@@ -141,10 +143,19 @@ export default function ScheduleTab({ clientId }) {
     <div>
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 16 }}>
         <h3 style={{ fontSize: 15, fontWeight: 600 }}>История тренировок</h3>
-        <button className="btn btn-primary btn-sm" onClick={() => setShowForm(!showForm)}>
-          <Plus size={14} /> Записать тренировку
-        </button>
+        <div style={{ display: 'flex', gap: 8 }}>
+          <button className="btn btn-secondary btn-sm" onClick={() => setShowBulk(true)}>
+            <CalendarRange size={14} /> Серия
+          </button>
+          <button className="btn btn-primary btn-sm" onClick={() => setShowForm(!showForm)}>
+            <Plus size={14} /> Записать тренировку
+          </button>
+        </div>
       </div>
+
+      {showBulk && (
+        <BulkScheduleModal clientId={clientId} onClose={() => setShowBulk(false)} onDone={() => refetch()} />
+      )}
 
       {showForm && (
         <div className="card" style={{ marginBottom: 20 }}>
