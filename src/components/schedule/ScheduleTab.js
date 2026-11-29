@@ -111,9 +111,14 @@ export default function ScheduleTab({ clientId }) {
 
   async function handleAdd(e) {
     e.preventDefault()
+    // Строка без часового пояса уходила в базу как есть, и база трактовала её
+    // в своём поясе — время сдвигалось на 2 часа. Собираем дату из локальных
+    // компонентов (как в общем расписании) и отдаём с поясом через toISOString().
+    const [y, m, d] = form.date.split('-').map(Number)
+    const [hh, mm] = form.time.split(':').map(Number)
     const { error } = await addSession({
       client_id: clientId,
-      scheduled_at: `${form.date}T${form.time}:00`,
+      scheduled_at: new Date(y, m - 1, d, hh, mm, 0).toISOString(),
       duration_minutes: form.duration_minutes,
       trainer_comment: form.trainer_comment,
       status: 'planned',
