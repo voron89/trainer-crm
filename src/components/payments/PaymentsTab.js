@@ -23,8 +23,11 @@ export default function PaymentsTab({ clientId }) {
   const [gymLoading, setGymLoading] = useState(true)
   const [showForm, setShowForm] = useState(false)
   const [savingRent, setSavingRent] = useState(false)
-  const [rentPaid, setRentPaid] = useState(0)
-  const [rentPrice, setRentPrice] = useState(100)
+  // Поля аренды храним строкой: так поле можно очистить и ввести число,
+  // без «0» в начале, который раньше не стирался
+  const [rentPaid, setRentPaid] = useState('')
+  const [rentPrice, setRentPrice] = useState('100')
+  const onlyDigits = v => v.replace(/\D/g, '')
   const [form, setForm] = useState({
     amount: '',
     package_size: 8,
@@ -54,21 +57,23 @@ export default function PaymentsTab({ clientId }) {
       .select('*').eq('client_id', clientId).single()
     if (data) {
       setGymRent(data)
-      setRentPaid(data.sessions_paid)
-      setRentPrice(data.price_per_session)
+      setRentPaid(data.sessions_paid ? String(data.sessions_paid) : '')
+      setRentPrice(data.price_per_session != null ? String(data.price_per_session) : '100')
     }
     setGymLoading(false)
   }
 
   async function saveGymRent() {
     setSavingRent(true)
+    const sessionsPaid = Number(rentPaid) || 0
+    const pricePerSession = Number(rentPrice) || 0
     if (gymRent) {
       await supabase.from('gym_rent')
-        .update({ sessions_paid: rentPaid, price_per_session: rentPrice, updated_at: new Date().toISOString() })
+        .update({ sessions_paid: sessionsPaid, price_per_session: pricePerSession, updated_at: new Date().toISOString() })
         .eq('id', gymRent.id)
     } else {
       await supabase.from('gym_rent')
-        .insert({ client_id: clientId, trainer_id: profile.id, sessions_paid: rentPaid, price_per_session: rentPrice })
+        .insert({ client_id: clientId, trainer_id: profile.id, sessions_paid: sessionsPaid, price_per_session: pricePerSession })
     }
     await loadGymRent()
     setSavingRent(false)
@@ -109,7 +114,7 @@ export default function PaymentsTab({ clientId }) {
 
   // Аренда зала
   const totalSessions = balance.total_used || 0
-  const rentPricePerSession = gymRent?.price_per_session || rentPrice
+  const rentPricePerSession = gymRent?.price_per_session || Number(rentPrice) || 0
   const totalRentCost = totalSessions * rentPricePerSession         // сколько должен заплатить всего
   const totalRentPaid = (gymRent?.sessions_paid || 0) * rentPricePerSession  // сколько оплачено
   const rentDebt = totalRentCost - totalRentPaid                    // долг
@@ -186,13 +191,15 @@ export default function PaymentsTab({ clientId }) {
         <div style={{ background: 'var(--bg-secondary)', borderRadius: 8, padding: 14, display: 'flex', gap: 12, alignItems: 'flex-end', flexWrap: 'wrap' }}>
           <div className="form-group" style={{ margin: 0, flex: 1, minWidth: 140 }}>
             <label className="form-label">Оплачено тренировок залу</label>
-            <input className="form-input" type="number" min="0" value={rentPaid}
-              onChange={e => setRentPaid(parseInt(e.target.value) || 0)} />
+            <input className="form-input" type="text" inputMode="numeric" placeholder="0" value={rentPaid}
+              onFocus={e => e.target.select()}
+              onChange={e => setRentPaid(onlyDigits(e.target.value))} />
           </div>
           <div className="form-group" style={{ margin: 0, flex: 1, minWidth: 120 }}>
             <label className="form-label">Цена/тренировка (грн)</label>
-            <input className="form-input" type="number" min="0" value={rentPrice}
-              onChange={e => setRentPrice(parseInt(e.target.value) || 0)} />
+            <input className="form-input" type="text" inputMode="numeric" placeholder="0" value={rentPrice}
+              onFocus={e => e.target.select()}
+              onChange={e => setRentPrice(onlyDigits(e.target.value))} />
           </div>
           <button className="btn btn-primary btn-sm" onClick={saveGymRent} disabled={savingRent} style={{ marginBottom: 16 }}>
             <Save size={14} /> {savingRent ? 'Сохраняем...' : 'Сохранить'}
