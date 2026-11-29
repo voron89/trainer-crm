@@ -13,7 +13,7 @@
 // тренировке уходит один раз (reminder_sent_at), сводка — раз в сутки
 // (profiles.tg_digest_sent_on), так что лишний вызов ничего не продублирует.
 
-import { admin, tg, send, esc, fmtTime, kyivHour, buildDayDigest, reminderKeyboard, webhookSecret, TZ } from '../_shared/telegram.ts'
+import { admin, tg, send, esc, fmtTime, kyivHour, buildDayDigest, reminderKeyboard, webhookSecret, TZ, coachingAlerts } from '../_shared/telegram.ts'
 
 const REMIND_BEFORE_MIN = Number(Deno.env.get('TG_REMIND_BEFORE_MIN') ?? 120)
 const MORNING_HOUR = Number(Deno.env.get('TG_MORNING_HOUR') ?? 8)
@@ -29,7 +29,7 @@ async function runReminders() {
 
   const { data: sessions } = await admin
     .from('schedule')
-    .select('id, scheduled_at, duration_minutes, clients(full_name, telegram_chat_id)')
+    .select('id, scheduled_at, duration_minutes, clients(full_name, telegram_chat_id, client_type, meeting_link)')
     .eq('status', 'planned')
     .is('reminder_sent_at', null)
     .gt('scheduled_at', now.toISOString())
@@ -52,10 +52,13 @@ async function runReminders() {
     if (!claimed?.length) continue
 
     const firstName = String(s.clients.full_name ?? '').split(' ')[0]
+    const online = s.clients.client_type === 'online_training'
+    const link = online && s.clients.meeting_link
+      ? `\n\n🔗 Ссылка на созвон: ${esc(s.clients.meeting_link)}` : ''
     const res = await send(chatId,
-      `💪 ${esc(firstName)}, сегодня тренировка в <b>${fmtTime(s.scheduled_at)}</b> ` +
-      `(${s.duration_minutes} мин).\n\nБудешь?`,
-      { reply_markup: reminderKeyboard(s.id) })
+      `${online ? '💻' : '💪'} ${esc(firstName)}, сегодня ${online ? 'онлайн-тренировка' : 'тренировка'} в <b>${fmtTime(s.scheduled_at)}</b> ` +
+      `(${s.duration_minutes} мин).${link}\n\nБудешь?`,
+      { reply_markup: reminderKeyboard(s.id), disable_web_page_preview: true })
 
     if (res?.ok) sent++
     else {
@@ -97,8 +100,10 @@ async function runMorning() {
     if (!claimed?.length) continue
 
     const digest = await buildDayDigest(t.id, 0)
-    if (!digest.count) continue // в выходной без тренировок не беспокоим
-    await send(t.telegram_chat_id, `☀️ Доброе утро!\n\n${digest.text}`)
+    const coaching = await coachingAlerts(t.id)
+    if (!digest.count && !coaching) continue // ни тренировок, ни новостей — не беспокоим
+    const parts = [digest.count ? digest.text : '', coaching].filter(Boolean)
+    await send(t.telegram_chat_id, `☀️ Доброе утро!\n\n${parts.join('\n\n')}`)
     sent++
   }
   return { sent }

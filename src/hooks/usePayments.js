@@ -27,7 +27,7 @@ export function usePayments(clientId = null) {
     // Считаем баланс напрямую из schedule (факт проведённых тренировок)
     if (clientId) {
       const [{ data: paidPayments }, { data: completedSessions }] = await Promise.all([
-        supabase.from('payments').select('package_size').eq('client_id', clientId).eq('status', 'paid'),
+        supabase.from('payments').select('package_size, period_end').eq('client_id', clientId).eq('status', 'paid'),
         supabase.from('schedule').select('id').eq('client_id', clientId).eq('status', 'completed'),
       ])
 
@@ -35,7 +35,12 @@ export function usePayments(clientId = null) {
       const totalUsed = (completedSessions || []).length
       const remaining = Math.max(0, totalPurchased - totalUsed)
 
+      // Онлайн-ведение: до какой даты оплачено (самый поздний конец периода)
+      const coachingUntil = (paidPayments || [])
+        .map(p => p.period_end).filter(Boolean).sort().pop() || null
+
       setBalance({
+        coaching_until: coachingUntil,
         total_purchased: totalPurchased,
         total_used: totalUsed,
         sessions_remaining: remaining,

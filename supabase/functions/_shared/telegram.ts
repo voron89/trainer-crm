@@ -99,7 +99,7 @@ export async function buildDayDigest(trainerId: string, offsetDays = 0) {
 
   const { data: sessions } = await admin
     .from('schedule')
-    .select('id, scheduled_at, duration_minutes, client_response, clients(full_name, telegram_chat_id)')
+    .select('id, scheduled_at, duration_minutes, client_response, clients(full_name, telegram_chat_id, client_type)')
     .eq('trainer_id', trainerId)
     .eq('status', 'planned')
     .gte('scheduled_at', start.toISOString())
@@ -121,10 +121,47 @@ export async function buildDayDigest(trainerId: string, offsetDays = 0) {
       ? RESPONSE_ICON[s.client_response]
       : linked ? '⏳' : '🔕'
     if (!s.client_response) waiting++
-    text += `${icon} <b>${fmtTime(s.scheduled_at)}</b> — ${esc(s.clients?.full_name)} (${s.duration_minutes} мин)\n`
+    const online = s.clients?.client_type === 'online_training' ? ' 💻' : ''
+    text += `${icon} <b>${fmtTime(s.scheduled_at)}</b> — ${esc(s.clients?.full_name)}${online} (${s.duration_minutes} мин)\n`
   }
-  text += `\n✅ подтвердил · ⏳ ждём ответа · 🔁 просит перенос · ❌ отменил · 🔕 нет в боте`
+  text += `\n✅ подтвердил · ⏳ ждём ответа · 🔁 просит перенос · ❌ отменил · 🔕 нет в боте · 💻 онлайн`
   return { count: sessions.length, waiting, text }
+}
+
+/**
+ * Онлайн-ведение, которое закончилось или заканчивается в ближайшие 3 дня.
+ * Для утренней сводки тренеру.
+ */
+export async function coachingAlerts(trainerId: string) {
+  const { data: clients } = await admin
+    .from('clients')
+    .select('id, full_name')
+    .eq('trainer_id', trainerId)
+    .eq('client_type', 'online_coaching')
+    .eq('status', 'active')
+  if (!clients?.length) return ''
+
+  const { data: pays } = await admin
+    .from('payments')
+    .select('client_id, period_end')
+    .in('client_id', clients.map((c: any) => c.id))
+    .eq('status', 'paid')
+    .not('period_end', 'is', null)
+
+  const today = new Date().toLocaleDateString('en-CA', { timeZone: TZ })
+  const lines: string[] = []
+  for (const c of clients) {
+    const until = (pays ?? []).filter((p: any) => p.client_id === c.id).map((p: any) => p.period_end).sort().pop()
+    const days = until ? Math.round((Date.parse(until) - Date.parse(today)) / 86400000) : null
+    if (days != null && days > 3) continue
+    const [y, m, d] = (until ?? '').split('-')
+    const label = days == null ? 'не оплачено'
+      : days < 0 ? `закончилось ${d}.${m}`
+      : days === 0 ? 'сегодня последний день'
+      : `до ${d}.${m} (${days} дн.)`
+    lines.push(`• ${esc(c.full_name)} — ${label}`)
+  }
+  return lines.length ? `💻 <b>Онлайн-ведение заканчивается</b>\n${lines.join('\n')}` : ''
 }
 
 export function reminderKeyboard(scheduleId: string) {

@@ -3,7 +3,8 @@ import { useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { useClients } from '../hooks/useClients'
 import { Plus, Search, Filter, ChevronRight, Phone, MessageCircle } from 'lucide-react'
-import { GOAL_LABELS, STATUS_LABELS } from '../types'
+import { GOAL_LABELS, STATUS_LABELS, CLIENT_TYPE_LABELS } from '../types'
+import ClientTypeBadge from '../components/clients/ClientTypeBadge'
 import ClientModal from '../components/clients/ClientModal'
 
 const STATUS_BADGE = { active: 'badge-green', pause: 'badge-yellow', finished: 'badge-gray' }
@@ -13,13 +14,15 @@ export default function ClientsPage() {
   const navigate = useNavigate()
   const [search, setSearch] = useState('')
   const [filterStatus, setFilterStatus] = useState('all')
+  const [filterType, setFilterType] = useState('all')
   const [showModal, setShowModal] = useState(false)
 
   const filtered = clients.filter(c => {
     const matchSearch = c.full_name.toLowerCase().includes(search.toLowerCase()) ||
       (c.email || '').toLowerCase().includes(search.toLowerCase())
     const matchStatus = filterStatus === 'all' || c.status === filterStatus
-    return matchSearch && matchStatus
+    const matchType = filterType === 'all' || (c.client_type || 'gym') === filterType
+    return matchSearch && matchStatus && matchType
   })
 
   async function handleAdd(data) {
@@ -67,6 +70,19 @@ export default function ClientsPage() {
         </select>
       </div>
 
+      {/* Тип клиента */}
+      <div style={{ display: 'flex', gap: 6, marginBottom: 16, flexWrap: 'wrap' }}>
+        {[['all', 'Все'], ...Object.entries(CLIENT_TYPE_LABELS)].map(([k, v]) => {
+          const n = k === 'all' ? clients.length : clients.filter(c => (c.client_type || 'gym') === k).length
+          return (
+            <button key={k} onClick={() => setFilterType(k)}
+              className={filterType === k ? 'btn btn-primary btn-sm' : 'btn btn-secondary btn-sm'}>
+              {v} <span style={{ opacity: 0.7 }}>{n}</span>
+            </button>
+          )
+        })}
+      </div>
+
       {/* Client cards */}
       {filtered.length === 0 ? (
         <div className="empty-state">
@@ -95,11 +111,12 @@ export default function ClientsPage() {
                       {STATUS_LABELS[client.status] || client.status}
                     </span>
                   </div>
-                  {client.goal && (
-                    <div style={{ fontSize: 12, color: 'var(--accent)', marginBottom: 8 }}>
-                      {GOAL_LABELS[client.goal]}
-                    </div>
-                  )}
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 8, flexWrap: 'wrap' }}>
+                    <ClientTypeBadge type={client.client_type} />
+                    {client.goal && (
+                      <span style={{ fontSize: 12, color: 'var(--accent)' }}>{GOAL_LABELS[client.goal]}</span>
+                    )}
+                  </div>
                   <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
                     {client.phone && (
                       <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 13, color: 'var(--text-secondary)' }}>

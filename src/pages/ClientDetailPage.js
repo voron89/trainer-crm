@@ -8,6 +8,7 @@ import { useStats } from '../hooks/useStats'
 import { useSchedule } from '../hooks/useSchedule'
 import { ArrowLeft, Edit, Trash2, Plus, Phone, MessageCircle, Target } from 'lucide-react'
 import { GOAL_LABELS, STATUS_LABELS } from '../types'
+import ClientTypeBadge from '../components/clients/ClientTypeBadge'
 import { format } from 'date-fns'
 import ClientModal from '../components/clients/ClientModal'
 import PaymentsTab from '../components/payments/PaymentsTab'
@@ -76,6 +77,7 @@ export default function ClientDetailPage() {
               <span style={{ fontSize: 12, padding: '3px 10px', borderRadius: 20, background: 'var(--bg-input)', color: STATUS_COLOR[client.status] }}>
                 ● {STATUS_LABELS[client.status]}
               </span>
+              <ClientTypeBadge type={client.client_type} style={{ fontSize: 12, padding: '3px 10px' }} />
             </div>
             <div style={{ display: 'flex', gap: 16, flexWrap: 'wrap', marginBottom: 12 }}>
               {client.goal && (
@@ -93,6 +95,12 @@ export default function ClientDetailPage() {
                   <MessageCircle size={13} /> {client.email}
                 </div>
               )}
+              {client.client_type === 'online_training' && client.meeting_link && (
+                <a href={client.meeting_link} target="_blank" rel="noreferrer"
+                  style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 13, color: 'var(--accent)' }}>
+                  💻 Ссылка на созвон
+                </a>
+              )}
             </div>
             {client.notes && (
               <p style={{ fontSize: 13, color: 'var(--text-secondary)', background: 'var(--bg-input)', padding: '8px 12px', borderRadius: 'var(--radius-sm)', maxWidth: 500 }}>
@@ -103,8 +111,21 @@ export default function ClientDetailPage() {
 
           {/* Balance badge */}
           <div style={{ background: 'var(--accent-muted)', border: '1px solid var(--accent)', borderRadius: 'var(--radius-sm)', padding: '12px 16px', textAlign: 'center', minWidth: 120 }}>
-            <div style={{ fontSize: 28, fontWeight: 800, color: 'var(--accent)' }}>{balance?.sessions_remaining ?? 0}</div>
-            <div style={{ fontSize: 12, color: 'var(--text-secondary)' }}>тренировок осталось</div>
+            {client.client_type === 'online_coaching' ? (
+              <>
+                <div style={{ fontSize: 20, fontWeight: 800, color: 'var(--accent)' }}>
+                  {balance?.coaching_until ? format(new Date(balance.coaching_until + 'T00:00:00'), 'dd.MM') : '—'}
+                </div>
+                <div style={{ fontSize: 12, color: 'var(--text-secondary)' }}>
+                  {balance?.coaching_until ? 'ведение оплачено до' : 'ведение не оплачено'}
+                </div>
+              </>
+            ) : (
+              <>
+                <div style={{ fontSize: 28, fontWeight: 800, color: 'var(--accent)' }}>{balance?.sessions_remaining ?? 0}</div>
+                <div style={{ fontSize: 12, color: 'var(--text-secondary)' }}>тренировок осталось</div>
+              </>
+            )}
           </div>
 
           {/* Actions */}
@@ -120,7 +141,7 @@ export default function ClientDetailPage() {
 
       {/* Tabs */}
       <div className="tabs">
-        {TABS.map(t => (
+        {TABS.filter(t => !(t.id === 'schedule' && client.client_type === 'online_coaching')).map(t => (
           <button key={t.id} className={`tab-btn ${activeTab === t.id ? 'active' : ''}`} onClick={() => setActiveTab(t.id)}>
             {t.label}
           </button>
@@ -129,7 +150,7 @@ export default function ClientDetailPage() {
 
       {activeTab === 'programs' && <ProgramsTab clientId={id} />}
       {activeTab === 'schedule' && <ScheduleTab clientId={id} />}
-      {activeTab === 'payments' && <PaymentsTab clientId={id} />}
+      {activeTab === 'payments' && <PaymentsTab clientId={id} client={client} />}
       {activeTab === 'stats' && <StatsTab clientId={id} />}
 
       {showEdit && <ClientModal client={client} onClose={() => setShowEdit(false)} onSave={handleUpdate} />}

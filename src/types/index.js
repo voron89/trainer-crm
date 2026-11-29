@@ -54,3 +54,24 @@ export const DAY_LABELS = {
 }
 
 export const PACKAGE_SIZES = [1, 4, 8, 12, 16]
+
+// Тип клиента: зал / онлайн-ведение (помесячно) / онлайн-тренировки (пакетами)
+export const CLIENT_TYPE_LABELS = {
+  gym: 'Зал',
+  online_coaching: 'Онлайн ведение',
+  online_training: 'Онлайн тренировки',
+}
+
+export const CLIENT_TYPE_SHORT = {
+  gym: 'Зал',
+  online_coaching: 'Ведение',
+  online_training: 'Онлайн',
+}
+
+export const CLIENT_TYPE_COLORS = {
+  gym: '#E84A1A',
+  online_coaching: '#8b5cf6',
+  online_training: '#0ea5e9',
+}
+
+export const isOnline = c => c?.client_type === 'online_coaching' || c?.client_type === 'online_training'

@@ -1,7 +1,7 @@
 // src/components/clients/ClientModal.js
 import { useState } from 'react'
 import { X } from 'lucide-react'
-import { GOAL_LABELS } from '../../types'
+import { GOAL_LABELS, CLIENT_TYPE_LABELS } from '../../types'
 
 export default function ClientModal({ client, onClose, onSave }) {
   const [form, setForm] = useState({
@@ -10,6 +10,8 @@ export default function ClientModal({ client, onClose, onSave }) {
     email: client?.email || '',
     goal: client?.goal || '',
     status: client?.status || 'active',
+    client_type: client?.client_type || 'gym',
+    meeting_link: client?.meeting_link || '',
     birth_date: client?.birth_date || null,
     notes: client?.notes || '',
   })
@@ -22,7 +24,11 @@ export default function ClientModal({ client, onClose, onSave }) {
     e.preventDefault()
     if (!form.full_name.trim()) { setError('Введите имя клиента'); return }
     setLoading(true)
-    const { error } = await onSave({ ...form, birth_date: form.birth_date || null })
+    const { error } = await onSave({
+      ...form,
+      birth_date: form.birth_date || null,
+      meeting_link: form.client_type === 'online_training' ? (form.meeting_link.trim() || null) : null,
+    })
     if (error) setError(error.message)
     setLoading(false)
   }
@@ -40,6 +46,30 @@ export default function ClientModal({ client, onClose, onSave }) {
             <label className="form-label">Имя и фамилия *</label>
             <input className="form-input" value={form.full_name} onChange={e => set('full_name', e.target.value)} placeholder="Иван Петров" required />
           </div>
+          <div className="form-group">
+            <label className="form-label">Тип клиента</label>
+            <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+              {Object.entries(CLIENT_TYPE_LABELS).map(([k, v]) => (
+                <button type="button" key={k} onClick={() => set('client_type', k)}
+                  className={form.client_type === k ? 'btn btn-primary btn-sm' : 'btn btn-secondary btn-sm'}>
+                  {v}
+                </button>
+              ))}
+            </div>
+            <div style={{ fontSize: 12, color: 'var(--text-muted)', marginTop: 6 }}>
+              {form.client_type === 'online_coaching' && 'Оплата помесячно, без тренировок в расписании и без аренды зала'}
+              {form.client_type === 'online_training' && 'Тренировки по видеосвязи пакетами, без аренды зала'}
+              {form.client_type === 'gym' && 'Тренировки в зале пакетами, с учётом аренды'}
+            </div>
+          </div>
+          {form.client_type === 'online_training' && (
+            <div className="form-group">
+              <label className="form-label">Ссылка на созвон</label>
+              <input className="form-input" value={form.meeting_link} onChange={e => set('meeting_link', e.target.value)}
+                placeholder="https://meet.google.com/... или t.me/..." />
+              <div style={{ fontSize: 12, color: 'var(--text-muted)', marginTop: 4 }}>Бот пришлёт её клиенту в напоминании о тренировке</div>
+            </div>
+          )}
           <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
             <div className="form-group">
               <label className="form-label">Телефон</label>

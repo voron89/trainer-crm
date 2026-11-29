@@ -4,8 +4,8 @@ import { usePayments } from '../../hooks/usePayments'
 import { useAuth } from '../../hooks/useAuth'
 import { supabase } from '../../lib/supabase'
 import { Plus, Trash2, CreditCard, Building2, TrendingUp, Save } from 'lucide-react'
-import { format, startOfMonth, endOfMonth, startOfYear, endOfYear, subMonths } from 'date-fns'
-import { PAYMENT_STATUS_LABELS, PACKAGE_SIZES } from '../../types'
+import { format, startOfMonth, endOfMonth, startOfYear, endOfYear, subMonths, addMonths, addDays, differenceInCalendarDays } from 'date-fns'
+import { PAYMENT_STATUS_LABELS, PACKAGE_SIZES, isOnline } from '../../types'
 
 const STATUS_BADGE = { paid: 'badge-green', pending: 'badge-yellow', overdue: 'badge-red' }
 const PRICE_OPTIONS = [400, 500, 600]
@@ -16,8 +16,14 @@ function getDefaultPrice(packageSize) {
   return 500
 }
 
-export default function PaymentsTab({ clientId }) {
+export default function PaymentsTab({ clientId, client = null }) {
   const { profile } = useAuth()
+  // Онлайн-клиенты не тренируются в зале — аренда к ним не относится.
+  // Онлайн-ведение оплачивается помесячно, а не пакетами тренировок.
+  const online = isOnline(client)
+  const coaching = client?.client_type === 'online_coaching'
+  const [months, setMonths] = useState('1')
+  const [periodStart, setPeriodStart] = useState('')
   const { payments, balance, loading, addPayment, deletePayment } = usePayments(clientId)
   const [gymRent, setGymRent] = useState(null)
   const [gymLoading, setGymLoading] = useState(true)
@@ -47,8 +53,9 @@ export default function PaymentsTab({ clientId }) {
 
   // Автосчёт суммы при изменении количества или цены (сумму можно поправить руками)
   useEffect(() => {
+    if (coaching) return // у ведения сумма вводится вручную
     setForm(f => ({ ...f, amount: String((Number(f.package_size) || 0) * (Number(f.price_per_session) || 0)) }))
-  }, [form.package_size, form.price_per_session])
+  }, [form.package_size, form.price_per_session, coaching])
 
   useEffect(() => { loadGymRent() }, [clientId])
 
@@ -83,6 +90,25 @@ export default function PaymentsTab({ clientId }) {
   async function handleAdd(e) {
     e.preventDefault()
     setPaymentError('')
+    if (coaching) {
+      if (!period) { setPaymentError('Укажите период'); return }
+      const { error } = await addPayment({
+        client_id: clientId,
+        amount: parseFloat(form.amount) || 0,
+        payment_date: form.payment_date,
+        status: form.status,
+        notes: form.notes,
+        package_size: null,
+        price_per_session: null,
+        period_start: format(period.start, 'yyyy-MM-dd'),
+        period_end: format(period.end, 'yyyy-MM-dd'),
+      })
+      if (error) { setPaymentError('Не удалось сохранить: ' + error.message); return }
+      setShowForm(false)
+      setForm(f => ({ ...f, amount: '', notes: '' }))
+      setMonths('1'); setPeriodStart('')
+      return
+    }
     if (!pkg) { setPaymentError('Укажите количество тренировок'); return }
     const { error } = await addPayment({
       ...form,
@@ -125,7 +151,7 @@ export default function PaymentsTab({ clientId }) {
 
   // Аренда зала
   const totalSessions = balance.total_used || 0
-  const rentPricePerSession = gymRent?.price_per_session || Number(rentPrice) || 0
+  const rentPricePerSession = online ? 0 : (gymRent?.price_per_session || Number(rentPrice) || 0)
   const totalRentCost = totalSessions * rentPricePerSession         // сколько должен заплатить всего
   const totalRentPaid = (gymRent?.sessions_paid || 0) * rentPricePerSession  // сколько оплачено
   const rentDebt = totalRentCost - totalRentPaid                    // долг
@@ -136,8 +162,43 @@ export default function PaymentsTab({ clientId }) {
 
   if (loading || gymLoading) return <div className="loading-spinner"><div className="spinner" /></div>
 
+  // ── Онлайн-ведение: оплаченный период ────────────────────────────────
+  const coachingUntil = balance.coaching_until ? new Date(balance.coaching_until + 'T00:00:00') : null
+  const today = new Date(); today.setHours(0, 0, 0, 0)
+  const coachingDaysLeft = coachingUntil ? differenceInCalendarDays(coachingUntil, today) : null
+  // Новый период по умолчанию начинается со дня после окончания текущего
+  const defaultStart = coachingUntil && coachingUntil >= today ? addDays(coachingUntil, 1) : today
+  const startStr = periodStart || format(defaultStart, 'yyyy-MM-dd')
+  const period = (() => {
+    const n = Number(months) || 0
+    if (!n || !startStr) return null
+    const [y, m, d] = startStr.split('-').map(Number)
+    const start = new Date(y, m - 1, d)
+    return { start, end: addDays(addMonths(start, n), -1) }
+  })()
+
   return (
     <div>
+      {/* ── ОНЛАЙН-ВЕДЕНИЕ: ПЕРИОД ──────────────────────────────── */}
+      {coaching && (
+        <div className="stat-card" style={{ marginBottom: 24, borderColor: coachingDaysLeft == null || coachingDaysLeft < 0 ? 'var(--danger)' : coachingDaysLeft <= 5 ? 'var(--warning)' : 'var(--border)' }}>
+          <div className="stat-label">Онлайн-ведение</div>
+          {coachingUntil ? (
+            <>
+              <div className="stat-value" style={{ color: coachingDaysLeft < 0 ? 'var(--danger)' : 'var(--accent)' }}>
+                {coachingDaysLeft < 0 ? 'Закончилось' : `до ${format(coachingUntil, 'dd.MM.yyyy')}`}
+              </div>
+              <div style={{ fontSize: 12, color: 'var(--text-muted)', marginTop: 4 }}>
+                {coachingDaysLeft < 0 ? `${format(coachingUntil, 'dd.MM.yyyy')}, ${-coachingDaysLeft} дн. назад` : coachingDaysLeft === 0 ? 'последний день' : `осталось ${coachingDaysLeft} дн.`}
+              </div>
+            </>
+          ) : (
+            <div className="stat-value" style={{ color: 'var(--danger)' }}>Не оплачено</div>
+          )}
+        </div>
+      )}
+
+      {!coaching && <>
       {/* ── БАЛАНС ТРЕНИРОВОК ─────────────────────────────────── */}
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 16, marginBottom: 24 }}>
         <div className="stat-card">
@@ -168,6 +229,9 @@ export default function PaymentsTab({ clientId }) {
         </div>
       )}
 
+      </>}
+
+      {!online && <>
       {/* ── АРЕНДА ЗАЛА ────────────────────────────────────────── */}
       <div className="card" style={{ marginBottom: 24 }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 16 }}>
@@ -217,6 +281,8 @@ export default function PaymentsTab({ clientId }) {
           </button>
         </div>
       </div>
+
+      </>}
 
       {/* ── ФИНАНСОВАЯ СТАТИСТИКА ──────────────────────────────── */}
       <div className="card" style={{ marginBottom: 24 }}>
@@ -283,6 +349,29 @@ export default function PaymentsTab({ clientId }) {
         <div className="card" style={{ marginBottom: 20 }}>
           <form onSubmit={handleAdd}>
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(150px, 1fr))', gap: 12 }}>
+              {coaching ? (
+                <>
+                  <div className="form-group">
+                    <label className="form-label">Месяцев</label>
+                    <input className="form-input" type="text" inputMode="numeric" placeholder="1"
+                      value={months} onFocus={e => e.target.select()}
+                      onChange={e => setMonths(onlyDigits(e.target.value))} />
+                    <div style={{ display: 'flex', gap: 4, flexWrap: 'wrap', marginTop: 6 }}>
+                      {[1, 2, 3, 6].map(n => (
+                        <button type="button" key={n} className="btn btn-secondary btn-sm"
+                          style={{ padding: '2px 8px', fontSize: 12, opacity: Number(months) === n ? 1 : 0.6 }}
+                          onClick={() => setMonths(String(n))}>{n}</button>
+                      ))}
+                    </div>
+                  </div>
+                  <div className="form-group">
+                    <label className="form-label">Ведение с</label>
+                    <input className="form-input" type="date" value={startStr}
+                      onChange={e => setPeriodStart(e.target.value)} />
+                  </div>
+                </>
+              ) : (
+                <>
               <div className="form-group">
                 <label className="form-label">Количество тренировок</label>
                 <input className="form-input" type="text" inputMode="numeric" placeholder="0"
@@ -296,7 +385,7 @@ export default function PaymentsTab({ clientId }) {
                   ))}
                 </div>
               </div>
-              <div className="form-group">
+                <div className="form-group">
                 <label className="form-label">Цена за тренировку (грн)</label>
                 <input className="form-input" type="text" inputMode="numeric" placeholder="0"
                   value={form.price_per_session} onFocus={e => e.target.select()}
@@ -309,6 +398,8 @@ export default function PaymentsTab({ clientId }) {
                   ))}
                 </div>
               </div>
+                </>
+              )}
               <div className="form-group">
                 <label className="form-label">Сумма (грн)</label>
                 <input className="form-input" type="text" inputMode="decimal" placeholder="0"
@@ -332,9 +423,19 @@ export default function PaymentsTab({ clientId }) {
             </div>
             {/* Превью суммы */}
             <div style={{ background: 'var(--bg-secondary)', borderRadius: 8, padding: '10px 14px', marginBottom: 12, fontSize: 13, color: 'var(--text-secondary)' }}>
-              {pkg} тр. × {price} грн = <strong style={{ color: 'var(--accent)' }}>{pkg * price} грн</strong>
-              {' '}| Аренда зала: <strong style={{ color: 'var(--danger)' }}>{pkg * rentPricePerSession} грн</strong>
-              {' '}| Чистый: <strong style={{ color: 'var(--success)' }}>{(Number(form.amount) || 0) - pkg * rentPricePerSession} грн</strong>
+              {coaching ? (
+                period
+                  ? <>Ведение <strong style={{ color: 'var(--accent)' }}>{format(period.start, 'dd.MM.yyyy')} — {format(period.end, 'dd.MM.yyyy')}</strong> · {Number(form.amount) || 0} грн</>
+                  : 'Укажите количество месяцев'
+              ) : (
+                <>
+                  {pkg} тр. × {price} грн = <strong style={{ color: 'var(--accent)' }}>{pkg * price} грн</strong>
+                  {!online && <>
+                    {' '}| Аренда зала: <strong style={{ color: 'var(--danger)' }}>{pkg * rentPricePerSession} грн</strong>
+                    {' '}| Чистый: <strong style={{ color: 'var(--success)' }}>{(Number(form.amount) || 0) - pkg * rentPricePerSession} грн</strong>
+                  </>}
+                </>
+              )}
             </div>
             <div className="form-group">
               <label className="form-label">Заметка</label>
@@ -365,7 +466,7 @@ export default function PaymentsTab({ clientId }) {
               <thead>
                 <tr>
                   <th>Дата</th>
-                  <th>Пакет</th>
+                  <th>{coaching ? 'Период' : 'Пакет'}</th>
                   <th>Цена/тр.</th>
                   <th>Использовано</th>
                   <th>Сумма</th>
@@ -377,15 +478,17 @@ export default function PaymentsTab({ clientId }) {
                 {payments.map(p => (
                   <tr key={p.id}>
                     <td>{format(new Date(p.payment_date), 'dd.MM.yyyy')}</td>
-                    <td>{p.package_size === 1 ? 'Разовое' : `${p.package_size} тр.`}</td>
-                    <td style={{ color: 'var(--text-secondary)' }}>{p.price_per_session || '—'} грн</td>
+                    <td>{p.period_end
+                      ? `${format(new Date(p.period_start + 'T00:00:00'), 'dd.MM')}–${format(new Date(p.period_end + 'T00:00:00'), 'dd.MM')}`
+                      : p.package_size === 1 ? 'Разовое' : `${p.package_size} тр.`}</td>
+                    <td style={{ color: 'var(--text-secondary)' }}>{p.price_per_session ? `${p.price_per_session} грн` : '—'}</td>
                     <td>
-                      <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                      {p.period_end ? '—' : <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
                         <div className="progress-bar" style={{ width: 50 }}>
                           <div className="progress-fill" style={{ width: `${p.package_size > 0 ? (p.sessions_used / p.package_size) * 100 : 0}%` }} />
                         </div>
                         <span style={{ fontSize: 13 }}>{p.sessions_used}/{p.package_size}</span>
-                      </div>
+                      </div>}
                     </td>
                     <td style={{ fontWeight: 600 }}>{Number(p.amount).toLocaleString()} грн</td>
                     <td><span className={`badge ${STATUS_BADGE[p.status]}`}>{PAYMENT_STATUS_LABELS[p.status]}</span></td>

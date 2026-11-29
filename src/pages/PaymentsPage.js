@@ -3,9 +3,9 @@ import { useState, useEffect } from 'react'
 import { useAuth } from '../hooks/useAuth'
 import { supabase } from '../lib/supabase'
 import { useNavigate } from 'react-router-dom'
-import { format, startOfMonth, endOfMonth, startOfYear, endOfYear, subMonths } from 'date-fns'
+import { format, startOfMonth, endOfMonth, startOfYear, endOfYear, subMonths, differenceInCalendarDays } from 'date-fns'
 import { CreditCard, ChevronRight, AlertCircle, TrendingUp, Building2 } from 'lucide-react'
-import { PAYMENT_STATUS_LABELS } from '../types'
+import { PAYMENT_STATUS_LABELS, CLIENT_TYPE_LABELS, CLIENT_TYPE_COLORS } from '../types'
 
 const STATUS_BADGE = { paid: 'badge-green', pending: 'badge-yellow', overdue: 'badge-red' }
 
@@ -15,16 +15,19 @@ export default function PaymentsPage() {
   const [payments, setPayments] = useState([])
   const [balances, setBalances] = useState([])
   const [gymRents, setGymRents] = useState([])
+  const [clients, setClients] = useState([])
   const [loading, setLoading] = useState(true)
 
   useEffect(() => {
     if (!profile) return
     Promise.all([
-      supabase.from('payments').select('*, clients(id, full_name)')
+      supabase.from('payments').select('*, clients(id, full_name, client_type)')
         .eq('trainer_id', profile.id).order('payment_date', { ascending: false }),
       supabase.from('client_session_balance').select('*'),
       supabase.from('gym_rent').select('*, clients(full_name)').eq('trainer_id', profile.id),
-    ]).then(([{ data: p }, { data: b }, { data: g }]) => {
+      supabase.from('clients').select('id, full_name, status, client_type').eq('trainer_id', profile.id),
+    ]).then(([{ data: p }, { data: b }, { data: g }, { data: c }]) => {
+      setClients(c || [])
       setPayments(p || [])
       setBalances(b || [])
       setGymRents(g || [])
@@ -59,7 +62,37 @@ export default function PaymentsPage() {
   const netRevenue = totalRevenue - totalRentPaid
   const thisMonthNet = thisMonthRevenue // упрощённо — точный расчёт в карточке клиента
 
-  const lowBalance = balances.filter(b => b.sessions_remaining <= 2 && b.sessions_remaining >= 0)
+  // Онлайн-ведение оплачивается помесячно — остаток тренировок к нему не относится
+  const typeOf = id => clients.find(c => c.id === id)?.client_type || 'gym'
+  const lowBalance = balances.filter(b => b.sessions_remaining <= 2 && b.sessions_remaining >= 0
+    && typeOf(b.client_id) !== 'online_coaching')
+
+  // ── По типам клиентов ───────────────────────────────────────────────
+  const inRange = (p, start, end) => { const d = new Date(p.payment_date); return d >= start && d <= end }
+  const byType = Object.keys(CLIENT_TYPE_LABELS).map(type => {
+    const paid = payments.filter(p => p.status === 'paid' && (p.clients?.client_type || 'gym') === type)
+    const sum = list => list.reduce((s, p) => s + Number(p.amount), 0)
+    return {
+      type,
+      active: clients.filter(c => (c.client_type || 'gym') === type && c.status === 'active').length,
+      month: sum(paid.filter(p => inRange(p, thisMonthStart, thisMonthEnd))),
+      prevMonth: sum(paid.filter(p => inRange(p, prevMonthStart, prevMonthEnd))),
+      year: sum(paid.filter(p => inRange(p, yearStart, yearEnd))),
+    }
+  })
+
+  // ── Онлайн-ведение: у кого заканчивается или закончилось ─────────────
+  const today = new Date(); today.setHours(0, 0, 0, 0)
+  const coachingEnding = clients
+    .filter(c => c.client_type === 'online_coaching' && c.status === 'active')
+    .map(c => {
+      const until = payments.filter(p => p.client_id === c.id && p.status === 'paid' && p.period_end)
+        .map(p => p.period_end).sort().pop()
+      const left = until ? differenceInCalendarDays(new Date(until + 'T00:00:00'), today) : null
+      return { ...c, until, left }
+    })
+    .filter(c => c.left == null || c.left <= 5)
+    .sort((a, b) => (a.left ?? -999) - (b.left ?? -999))
 
   function pct(prev, curr) {
     if (!prev) return curr > 0 ? 100 : 0
@@ -136,6 +169,45 @@ export default function PaymentsPage() {
           </div>
         ))}
       </div>
+
+      {/* ── ПО ТИПАМ КЛИЕНТОВ ─────────────────────────────── */}
+      <div className="card" style={{ marginBottom: 24 }}>
+        <h3 style={{ fontSize: 15, fontWeight: 600, marginBottom: 14 }}>По типам клиентов</h3>
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(200px, 1fr))', gap: 12 }}>
+          {byType.map(t => (
+            <div key={t.type} className="stat-card" style={{ borderLeft: `3px solid ${CLIENT_TYPE_COLORS[t.type]}`, padding: 14 }}>
+              <div className="stat-label">{CLIENT_TYPE_LABELS[t.type]}</div>
+              <div className="stat-value" style={{ fontSize: 20 }}>{t.month.toLocaleString()} грн</div>
+              <div style={{ fontSize: 12, color: 'var(--text-muted)', marginTop: 4, lineHeight: 1.6 }}>
+                этот месяц · прошлый {t.prevMonth.toLocaleString()} грн<br />
+                за год {t.year.toLocaleString()} грн<br />
+                активных клиентов: <strong style={{ color: 'var(--text-secondary)' }}>{t.active}</strong>
+              </div>
+            </div>
+          ))}
+        </div>
+      </div>
+
+      {/* ── ОНЛАЙН-ВЕДЕНИЕ ЗАКАНЧИВАЕТСЯ ──────────────────── */}
+      {coachingEnding.length > 0 && (
+        <div className="card" style={{ marginBottom: 24, borderColor: 'var(--warning)' }}>
+          <h3 style={{ fontSize: 15, fontWeight: 600, marginBottom: 12, color: 'var(--warning)' }}>
+            Онлайн-ведение заканчивается
+          </h3>
+          {coachingEnding.map(c => (
+            <div key={c.id} onClick={() => navigate(`/clients/${c.id}`)}
+              style={{ display: 'flex', justifyContent: 'space-between', padding: '8px 0', borderBottom: '1px solid var(--border)', cursor: 'pointer', fontSize: 14 }}>
+              <span>{c.full_name}</span>
+              <span style={{ color: c.left == null || c.left < 0 ? 'var(--danger)' : 'var(--warning)', fontSize: 13 }}>
+                {c.left == null ? 'не оплачено'
+                  : c.left < 0 ? `закончилось ${format(new Date(c.until + 'T00:00:00'), 'dd.MM')}`
+                  : c.left === 0 ? 'сегодня последний день'
+                  : `до ${format(new Date(c.until + 'T00:00:00'), 'dd.MM')} (${c.left} дн.)`}
+              </span>
+            </div>
+          ))}
+        </div>
+      )}
 
       {/* ── АРЕНДА ПО КЛИЕНТАМ ────────────────────────────── */}
       {gymRents.length > 0 && (
