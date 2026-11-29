@@ -28,10 +28,12 @@ export default function PaymentsTab({ clientId }) {
   const [rentPaid, setRentPaid] = useState('')
   const [rentPrice, setRentPrice] = useState('100')
   const onlyDigits = v => v.replace(/\D/g, '')
+  // Количество и цена — строки: их можно стереть и ввести любое число,
+  // кнопки с готовыми вариантами просто подставляют значение
   const [form, setForm] = useState({
     amount: '',
-    package_size: 8,
-    price_per_session: 500,
+    package_size: '8',
+    price_per_session: '500',
     payment_date: format(new Date(), 'yyyy-MM-dd'),
     status: 'paid',
     notes: ''
@@ -39,15 +41,14 @@ export default function PaymentsTab({ clientId }) {
 
   const set = (k, v) => setForm(f => ({ ...f, [k]: v }))
 
-  // Автосчёт суммы при изменении пакета или цены
+  const [paymentError, setPaymentError] = useState('')
+  const pkg = Number(form.package_size) || 0
+  const price = Number(form.price_per_session) || 0
+
+  // Автосчёт суммы при изменении количества или цены (сумму можно поправить руками)
   useEffect(() => {
-    const defaultPrice = getDefaultPrice(form.package_size)
-    setForm(f => ({
-      ...f,
-      price_per_session: f.package_size === 1 ? 600 : f.price_per_session,
-      amount: f.package_size * (f.package_size === 1 ? 600 : f.price_per_session)
-    }))
-  }, [form.package_size])
+    setForm(f => ({ ...f, amount: String((Number(f.package_size) || 0) * (Number(f.price_per_session) || 0)) }))
+  }, [form.package_size, form.price_per_session])
 
   useEffect(() => { loadGymRent() }, [clientId])
 
@@ -81,11 +82,21 @@ export default function PaymentsTab({ clientId }) {
 
   async function handleAdd(e) {
     e.preventDefault()
-    const { error } = await addPayment({ ...form, client_id: clientId, amount: parseFloat(form.amount) })
-    if (!error) {
-      setShowForm(false)
-      setForm({ amount: '', package_size: 8, price_per_session: 500, payment_date: format(new Date(), 'yyyy-MM-dd'), status: 'paid', notes: '' })
+    setPaymentError('')
+    if (!pkg) { setPaymentError('Укажите количество тренировок'); return }
+    const { error } = await addPayment({
+      ...form,
+      client_id: clientId,
+      package_size: pkg,
+      price_per_session: price,
+      amount: parseFloat(form.amount) || 0,
+    })
+    if (error) {
+      setPaymentError('Не удалось сохранить: ' + error.message)
+      return
     }
+    setShowForm(false)
+    setForm({ amount: '', package_size: '8', price_per_session: '500', payment_date: format(new Date(), 'yyyy-MM-dd'), status: 'paid', notes: '' })
   }
 
   // ── Расчёты ────────────────────────────────────────────────────────────
@@ -273,23 +284,36 @@ export default function PaymentsTab({ clientId }) {
           <form onSubmit={handleAdd}>
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(150px, 1fr))', gap: 12 }}>
               <div className="form-group">
-                <label className="form-label">Пакет</label>
-                <select className="form-select" value={form.package_size}
-                  onChange={e => set('package_size', parseInt(e.target.value))}>
-                  {PACKAGE_SIZES.map(n => <option key={n} value={n}>{n === 1 ? '1 занятие (разовое)' : `${n} тренировок`}</option>)}
-                </select>
+                <label className="form-label">Количество тренировок</label>
+                <input className="form-input" type="text" inputMode="numeric" placeholder="0"
+                  value={form.package_size} onFocus={e => e.target.select()}
+                  onChange={e => set('package_size', onlyDigits(e.target.value))} />
+                <div style={{ display: 'flex', gap: 4, flexWrap: 'wrap', marginTop: 6 }}>
+                  {PACKAGE_SIZES.map(n => (
+                    <button type="button" key={n} className="btn btn-secondary btn-sm"
+                      style={{ padding: '2px 8px', fontSize: 12, opacity: pkg === n ? 1 : 0.6 }}
+                      onClick={() => set('package_size', String(n))}>{n}</button>
+                  ))}
+                </div>
               </div>
               <div className="form-group">
-                <label className="form-label">Цена за тренировку</label>
-                <select className="form-select" value={form.price_per_session}
-                  onChange={e => set('price_per_session', parseInt(e.target.value))}>
-                  {PRICE_OPTIONS.map(p => <option key={p} value={p}>{p} грн</option>)}
-                </select>
+                <label className="form-label">Цена за тренировку (грн)</label>
+                <input className="form-input" type="text" inputMode="numeric" placeholder="0"
+                  value={form.price_per_session} onFocus={e => e.target.select()}
+                  onChange={e => set('price_per_session', onlyDigits(e.target.value))} />
+                <div style={{ display: 'flex', gap: 4, flexWrap: 'wrap', marginTop: 6 }}>
+                  {PRICE_OPTIONS.map(p => (
+                    <button type="button" key={p} className="btn btn-secondary btn-sm"
+                      style={{ padding: '2px 8px', fontSize: 12, opacity: price === p ? 1 : 0.6 }}
+                      onClick={() => set('price_per_session', String(p))}>{p}</button>
+                  ))}
+                </div>
               </div>
               <div className="form-group">
-                <label className="form-label">Сумма (авто)</label>
-                <input className="form-input" type="number" value={form.amount}
-                  onChange={e => set('amount', e.target.value)} />
+                <label className="form-label">Сумма (грн)</label>
+                <input className="form-input" type="text" inputMode="decimal" placeholder="0"
+                  value={form.amount} onFocus={e => e.target.select()}
+                  onChange={e => set('amount', e.target.value.replace(/[^\d.,]/g, '').replace(',', '.'))} />
               </div>
               <div className="form-group">
                 <label className="form-label">Дата оплаты</label>
@@ -308,15 +332,18 @@ export default function PaymentsTab({ clientId }) {
             </div>
             {/* Превью суммы */}
             <div style={{ background: 'var(--bg-secondary)', borderRadius: 8, padding: '10px 14px', marginBottom: 12, fontSize: 13, color: 'var(--text-secondary)' }}>
-              {form.package_size} тр. × {form.price_per_session} грн = <strong style={{ color: 'var(--accent)' }}>{form.package_size * form.price_per_session} грн</strong>
-              {' '}| Аренда зала: <strong style={{ color: 'var(--danger)' }}>{form.package_size * rentPricePerSession} грн</strong>
-              {' '}| Чистый: <strong style={{ color: 'var(--success)' }}>{form.package_size * form.price_per_session - form.package_size * rentPricePerSession} грн</strong>
+              {pkg} тр. × {price} грн = <strong style={{ color: 'var(--accent)' }}>{pkg * price} грн</strong>
+              {' '}| Аренда зала: <strong style={{ color: 'var(--danger)' }}>{pkg * rentPricePerSession} грн</strong>
+              {' '}| Чистый: <strong style={{ color: 'var(--success)' }}>{(Number(form.amount) || 0) - pkg * rentPricePerSession} грн</strong>
             </div>
             <div className="form-group">
               <label className="form-label">Заметка</label>
               <input className="form-input" value={form.notes}
                 onChange={e => set('notes', e.target.value)} placeholder="Необязательно" />
             </div>
+            {paymentError && (
+              <div style={{ fontSize: 13, color: 'var(--danger)', marginBottom: 10 }}>{paymentError}</div>
+            )}
             <div style={{ display: 'flex', gap: 10, justifyContent: 'flex-end' }}>
               <button type="button" className="btn btn-secondary btn-sm" onClick={() => setShowForm(false)}>Отмена</button>
               <button type="submit" className="btn btn-primary btn-sm">Сохранить</button>
