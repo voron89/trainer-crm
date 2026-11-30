@@ -71,16 +71,27 @@ serve(async (req) => {
       )
     }
 
+    // Оповещаем только активных клиентов: на паузе и завершившие не получают
+    // напоминаний, и тренеру о них тоже не пишем. Ведение — помесячное,
+    // остаток тренировок к нему не относится.
+    const activeIds = async (withPackages = false) => {
+      let q = supabase.from("clients").select("id").eq("status", "active")
+      if (withPackages) q = q.neq("client_type", "online_coaching")
+      const { data: rows } = await q
+      return new Set((rows || []).map((r: any) => r.id))
+    }
+
     if (type === "upcoming_sessions") {
       const now = new Date()
       const in24h = new Date(now.getTime() + 24 * 60 * 60 * 1000)
-      const { data: sessions } = await supabase.from("schedule")
-        .select("*, clients(full_name)").eq("status", "planned")
+      const { data: allSessions } = await supabase.from("schedule")
+        .select("*, clients(full_name, status)").eq("status", "planned")
         .gte("scheduled_at", now.toISOString()).lte("scheduled_at", in24h.toISOString())
-      if (sessions?.length) {
+      const sessions = (allSessions || []).filter((s: any) => s.clients?.status === "active")
+      if (sessions.length) {
         let msg = `📅 <b>Тренировки на завтра:</b>\n\n`
         for (const s of sessions) {
-          const time = new Date(s.scheduled_at).toLocaleString("ru-UA", { hour: "2-digit", minute: "2-digit", day: "numeric", month: "short" })
+          const time = new Date(s.scheduled_at).toLocaleString("ru-UA", { timeZone: "Europe/Kyiv", hour: "2-digit", minute: "2-digit", day: "numeric", month: "short" })
           msg += `• ${s.clients?.full_name} — <b>${time}</b> (${s.duration_minutes} мин)\n`
         }
         await sendTelegram(TRAINER_CHAT_ID, msg)
@@ -90,9 +101,11 @@ serve(async (req) => {
     }
 
     if (type === "low_balance") {
-      const { data: balances } = await supabase.from("client_session_balance")
+      const { data: allBalances } = await supabase.from("client_session_balance")
         .select("*").lte("sessions_remaining", 2).gte("sessions_remaining", 0)
-      if (balances?.length) {
+      const ids = await activeIds(true)
+      const balances = (allBalances || []).filter((b: any) => ids.has(b.client_id))
+      if (balances.length) {
         let msg = `⚠️ <b>Заканчиваются тренировки:</b>\n\n`
         for (const b of balances) msg += `• ${b.full_name} — осталось <b>${b.sessions_remaining}</b> тр.\n`
         await sendTelegram(TRAINER_CHAT_ID, msg + `\n👉 Свяжись с клиентами`)
@@ -118,27 +131,28 @@ serve(async (req) => {
       const in24h = new Date(now.getTime() + 24 * 60 * 60 * 1000)
 
       const { data: sessions } = await supabase.from("schedule")
-        .select("*, clients(full_name, telegram_chat_id)")
+        .select("*, clients(full_name, telegram_chat_id, status)")
         .eq("status", "planned")
         .gte("scheduled_at", now.toISOString())
         .lte("scheduled_at", in24h.toISOString())
 
       for (const s of (sessions || [])) {
-        if (s.clients?.telegram_chat_id) {
-          const time = new Date(s.scheduled_at).toLocaleTimeString("uk-UA", { hour: "2-digit", minute: "2-digit" })
+        if (s.clients?.telegram_chat_id && s.clients?.status === "active") {
+          const time = new Date(s.scheduled_at).toLocaleTimeString("uk-UA", { timeZone: "Europe/Kyiv", hour: "2-digit", minute: "2-digit" })
           await sendTelegram(s.clients.telegram_chat_id,
             `💪 <b>Нагадування про тренування!</b>\n\nПривіт, ${s.clients.full_name}!\nЗавтра тренування о <b>${time}</b> (${s.duration_minutes} хв)\n\nНе забудь воду та гарно виспись! 🌙`
           )
         }
       }
 
-      const { data: balances } = await supabase
+      const { data: allBalances } = await supabase
         .from("client_session_balance")
         .select("client_id, full_name, sessions_remaining")
         .lte("sessions_remaining", 2)
         .gte("sessions_remaining", 0)
+      const ids = await activeIds(true)
 
-      for (const b of (balances || [])) {
+      for (const b of (allBalances || []).filter((b: any) => ids.has(b.client_id))) {
         const { data: client } = await supabase.from("clients")
           .select("telegram_chat_id").eq("id", b.client_id).single()
         if (client?.telegram_chat_id) {

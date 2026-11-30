@@ -29,7 +29,7 @@ async function runReminders() {
 
   const { data: sessions } = await admin
     .from('schedule')
-    .select('id, scheduled_at, duration_minutes, clients(full_name, telegram_chat_id, client_type, meeting_link)')
+    .select('id, scheduled_at, duration_minutes, clients(full_name, telegram_chat_id, client_type, meeting_link, status)')
     .eq('status', 'planned')
     .is('reminder_sent_at', null)
     .gt('scheduled_at', now.toISOString())
@@ -39,6 +39,7 @@ async function runReminders() {
   for (const s of (sessions ?? []) as any[]) {
     const chatId = s.clients?.telegram_chat_id
     if (!chatId) continue // клиент не в боте — напомнить некуда
+    if (s.clients?.status !== 'active') continue // на паузе / завершил — не беспокоим
 
     // Сначала помечаем, потом шлём: если два запуска cron пересекутся,
     // второй не найдёт строку и не отправит дубль

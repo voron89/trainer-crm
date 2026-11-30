@@ -102,12 +102,14 @@ async function buildDayDigest(trainerId: string, offsetDays = 0) {
 
   const { data: sessions } = await admin
     .from('schedule')
-    .select('id, scheduled_at, duration_minutes, client_response, clients(full_name, telegram_chat_id, client_type)')
+    .select('id, scheduled_at, duration_minutes, client_response, clients(full_name, telegram_chat_id, client_type, status)')
     .eq('trainer_id', trainerId)
     .eq('status', 'planned')
     .gte('scheduled_at', start.toISOString())
     .lt('scheduled_at', end.toISOString())
     .order('scheduled_at')
+    .then((r: any) => ({ data: (r.data ?? []).filter((s: any) => s.clients?.status === 'active') }))
+  // Клиенты на паузе и завершившие в сводку не попадают
 
   const title = offsetDays === 0 ? 'Сегодня' : 'Завтра'
   const day = fmtDate(new Date(start.getTime() + 12 * 3600 * 1000))
@@ -209,7 +211,7 @@ async function runReminders() {
 
   const { data: sessions } = await admin
     .from('schedule')
-    .select('id, scheduled_at, duration_minutes, clients(full_name, telegram_chat_id, client_type, meeting_link)')
+    .select('id, scheduled_at, duration_minutes, clients(full_name, telegram_chat_id, client_type, meeting_link, status)')
     .eq('status', 'planned')
     .is('reminder_sent_at', null)
     .gt('scheduled_at', now.toISOString())
@@ -219,6 +221,7 @@ async function runReminders() {
   for (const s of (sessions ?? []) as any[]) {
     const chatId = s.clients?.telegram_chat_id
     if (!chatId) continue // клиент не в боте — напомнить некуда
+    if (s.clients?.status !== 'active') continue // на паузе / завершил — не беспокоим
 
     // Сначала помечаем, потом шлём: если два запуска cron пересекутся,
     // второй не найдёт строку и не отправит дубль
