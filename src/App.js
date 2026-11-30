@@ -20,6 +20,7 @@ import NotificationsPage from './pages/NotificationsPage'
 import BulkCreatePage from './pages/BulkCreatePage'
 import SettingsPage from './pages/SettingsPage'
 import PrivacyPage from './pages/PrivacyPage'
+import OwnerPage from './pages/OwnerPage'
 import './styles/global.css'
 
 function PrivateRoute({ children, allowRoles }) {
@@ -107,6 +108,11 @@ function Shell() {
         <Route path="/bulk-create" element={
           <PrivateRoute allowRoles={['trainer']}>
             <AppLayout><BulkCreatePage /></AppLayout>
+          </PrivateRoute>
+        } />
+        <Route path="/owner" element={
+          <PrivateRoute allowRoles={['trainer']}>
+            <AppLayout><OwnerPage /></AppLayout>
           </PrivateRoute>
         } />
         <Route path="/requests" element={

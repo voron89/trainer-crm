@@ -96,8 +96,10 @@ export default function NotificationsPage() {
       .lte('sessions_remaining', 2)
       .gte('sessions_remaining', 0)
 
+    // Только свои активные клиенты: владелец видит базу всех тренеров
+    const own = new Set(clients.map(c => c.id))
     let count = 0
-    for (const b of (balances || [])) {
+    for (const b of (balances || []).filter(x => own.has(x.client_id))) {
       if (b.clients?.telegram_chat_id) {
         const { data: { session: authSession } } = await supabase.auth.getSession()
         await fetch(`${process.env.REACT_APP_SUPABASE_URL}/functions/v1/smooth-action`, {

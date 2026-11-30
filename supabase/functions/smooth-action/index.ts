@@ -16,7 +16,8 @@ import { createClient } from "https://esm.sh/@supabase/supabase-js@2"
 // Токен — из секрета Supabase (Edge Functions → Secrets), не из кода.
 // Прежний токен был записан здесь и утёк вместе с исходниками.
 const TELEGRAM_TOKEN = Deno.env.get("TELEGRAM_BOT_TOKEN") ?? ""
-const TRAINER_CHAT_ID = "366687870"
+// Запасной чат владельца — если в профиле ещё не привязан Telegram
+const OWNER_FALLBACK_CHAT_ID = "366687870"
 const BOT_API = `https://api.telegram.org/bot${TELEGRAM_TOKEN}`
 
 const corsHeaders = {
@@ -65,8 +66,27 @@ serve(async (req) => {
       }
     }
 
+    // ── Несколько тренеров: каждому — только о его клиентах ──────────────
+    const trainerChats = async () => {
+      const { data: rows } = await supabase.from("profiles")
+        .select("id, telegram_chat_id, notify_telegram, is_owner").eq("role", "trainer")
+      const map = new Map<string, string>()
+      for (const t of rows || []) {
+        const chat = t.telegram_chat_id || (t.is_owner ? OWNER_FALLBACK_CHAT_ID : null)
+        if (chat && t.notify_telegram !== false) map.set(t.id, chat)
+      }
+      return map
+    }
+    const ownerChat = async () => {
+      const { data: o } = await supabase.from("profiles").select("telegram_chat_id").eq("is_owner", true).maybeSingle()
+      return o?.telegram_chat_id || OWNER_FALLBACK_CHAT_ID
+    }
+
     if (type === "new_request") {
-      await sendTelegram(TRAINER_CHAT_ID,
+      // Заявка — тренеру из ссылки /register/<id>; без тренера — владельцу
+      let chat = null
+      if (data?.trainer_id) chat = (await trainerChats()).get(data.trainer_id) || null
+      await sendTelegram(chat || await ownerChat(),
         `🆕 <b>Новая заявка!</b>\n\n👤 <b>${data.full_name}</b>\n📧 ${data.email}\n📱 ${data.phone || "не указан"}\n🎯 ${data.goal || "не указана"}\n💬 ${data.message || ""}\n\n👉 Открой CRM для подтверждения`
       )
     }
@@ -88,15 +108,19 @@ serve(async (req) => {
         .select("*, clients(full_name, status)").eq("status", "planned")
         .gte("scheduled_at", now.toISOString()).lte("scheduled_at", in24h.toISOString())
       const sessions = (allSessions || []).filter((s: any) => s.clients?.status === "active")
-      if (sessions.length) {
-        let msg = `📅 <b>Тренировки на завтра:</b>\n\n`
-        for (const s of sessions) {
-          const time = new Date(s.scheduled_at).toLocaleString("ru-UA", { timeZone: "Europe/Kyiv", hour: "2-digit", minute: "2-digit", day: "numeric", month: "short" })
-          msg += `• ${s.clients?.full_name} — <b>${time}</b> (${s.duration_minutes} мин)\n`
+      const chats = await trainerChats()
+      for (const [trainerId, chat] of chats) {
+        const mine = sessions.filter((s: any) => s.trainer_id === trainerId)
+        if (mine.length) {
+          let msg = `📅 <b>Тренировки на завтра:</b>\n\n`
+          for (const s of mine) {
+            const time = new Date(s.scheduled_at).toLocaleString("ru-UA", { timeZone: "Europe/Kyiv", hour: "2-digit", minute: "2-digit", day: "numeric", month: "short" })
+            msg += `• ${s.clients?.full_name} — <b>${time}</b> (${s.duration_minutes} мин)\n`
+          }
+          await sendTelegram(chat, msg)
+        } else {
+          await sendTelegram(chat, `📅 Тренировок на ближайшие 24 часа нет`)
         }
-        await sendTelegram(TRAINER_CHAT_ID, msg)
-      } else {
-        await sendTelegram(TRAINER_CHAT_ID, `📅 Тренировок на ближайшие 24 часа нет`)
       }
     }
 
@@ -105,10 +129,16 @@ serve(async (req) => {
         .select("*").lte("sessions_remaining", 2).gte("sessions_remaining", 0)
       const ids = await activeIds(true)
       const balances = (allBalances || []).filter((b: any) => ids.has(b.client_id))
-      if (balances.length) {
+      const { data: owners } = await supabase.from("clients").select("id, trainer_id")
+        .in("id", balances.map((b: any) => b.client_id))
+      const trainerOf = new Map((owners || []).map((c: any) => [c.id, c.trainer_id]))
+      const chats = await trainerChats()
+      for (const [trainerId, chat] of chats) {
+        const mine = balances.filter((b: any) => trainerOf.get(b.client_id) === trainerId)
+        if (!mine.length) continue
         let msg = `⚠️ <b>Заканчиваются тренировки:</b>\n\n`
-        for (const b of balances) msg += `• ${b.full_name} — осталось <b>${b.sessions_remaining}</b> тр.\n`
-        await sendTelegram(TRAINER_CHAT_ID, msg + `\n👉 Свяжись с клиентами`)
+        for (const b of mine) msg += `• ${b.full_name} — осталось <b>${b.sessions_remaining}</b> тр.\n`
+        await sendTelegram(chat, msg + `\n👉 Свяжись с клиентами`)
       }
     }
 

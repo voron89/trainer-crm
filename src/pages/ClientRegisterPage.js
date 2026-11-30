@@ -103,7 +103,7 @@ export default function ClientRegisterPage() {
           'Content-Type': 'application/json',
           'Authorization': `Bearer ${process.env.REACT_APP_SUPABASE_ANON_KEY}`,
         },
-        body: JSON.stringify({ type: 'new_request', data: form }),
+        body: JSON.stringify({ type: 'new_request', data: { ...form, trainer_id: trainerId || null } }),
       }).catch(() => {})
       setStep('success')
     }

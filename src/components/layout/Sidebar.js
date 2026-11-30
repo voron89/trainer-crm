@@ -4,7 +4,7 @@ import { useAuth } from '../../hooks/useAuth'
 import { useState, useEffect } from 'react'
 import {
   LayoutDashboard, Users, Calendar,
-  CreditCard, BarChart2, LogOut, Dumbbell, Bell, MessageCircle, Send, Settings
+  CreditCard, BarChart2, LogOut, Dumbbell, Bell, MessageCircle, Send, Settings, Network
 } from 'lucide-react'
 
 const trainerNav = [
@@ -35,6 +35,8 @@ const trainerMobileNav = [
 ]
 
 const settingsItem = { to: '/settings', label: 'Профиль', icon: Settings }
+// Владельцу сети — отдельный раздел со всеми тренерами
+const ownerItem = { to: '/owner', label: 'Сеть', icon: Network }
 
 function useWindowWidth() {
   const [width, setWidth] = useState(window.innerWidth)
@@ -52,8 +54,9 @@ export default function Sidebar() {
   const width = useWindowWidth()
   const isMobile = width <= 768
   const isTrainer = profile?.role === 'trainer'
-  const navItems = isTrainer ? trainerNav : clientNav
-  const mobileItems = (isTrainer ? trainerMobileNav : clientNav).concat(settingsItem)
+  const isOwner = !!profile?.is_owner
+  const navItems = isTrainer ? (isOwner ? [...trainerNav, ownerItem] : trainerNav) : clientNav
+  const mobileItems = (isTrainer ? (isOwner ? [...trainerMobileNav, ownerItem] : trainerMobileNav) : clientNav).concat(settingsItem)
 
   async function handleSignOut() {
     await signOut()
@@ -130,7 +133,7 @@ export default function Sidebar() {
           <div className="avatar" style={{ width: 32, height: 32, fontSize: 13 }}>{initials}</div>
           <div style={{ flex: 1, minWidth: 0 }}>
             <div style={{ fontSize: 13, fontWeight: 500, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{profile?.full_name}</div>
-            <div style={{ fontSize: 11, color: 'var(--text-muted)' }}>{profile?.role === 'trainer' ? 'Тренер' : 'Клиент'}</div>
+            <div style={{ fontSize: 11, color: 'var(--text-muted)' }}>{profile?.is_owner ? 'Владелец' : profile?.role === 'trainer' ? 'Тренер' : 'Клиент'}</div>
           </div>
         </div>
         <NavLink to="/settings" className="btn btn-ghost" style={{ width: '100%', justifyContent: 'flex-start', fontSize: 13, textDecoration: 'none', marginBottom: 4 }}>

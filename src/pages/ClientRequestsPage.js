@@ -123,6 +123,7 @@ export default function ClientRequestsPage() {
           const { data: clientData } = await supabase
             .from('clients')
             .select('telegram_chat_id')
+            .eq('trainer_id', profile.id)
             .eq('full_name', req.full_name)
             .single()
           

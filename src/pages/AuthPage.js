@@ -1,11 +1,14 @@
 // src/pages/AuthPage.js
 import { useState } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { useNavigate, useLocation } from 'react-router-dom'
+import { supabase } from '../lib/supabase'
 import { useAuth } from '../hooks/useAuth'
 import { Dumbbell, Eye, EyeOff } from 'lucide-react'
 
 export default function AuthPage() {
-  const [mode, setMode] = useState('login') // 'login' | 'register'
+  // Регистрация тренера — только по ссылке-приглашению владельца: /login?invite=КОД
+  const invite = new URLSearchParams(useLocation().search).get('invite')
+  const [mode, setMode] = useState(invite ? 'register' : 'login') // 'login' | 'register'
   const [form, setForm] = useState({ email: '', password: '', fullName: '', role: 'trainer' })
   const [showPassword, setShowPassword] = useState(false)
   const [loading, setLoading] = useState(false)
@@ -26,7 +29,13 @@ export default function AuthPage() {
       else navigate('/dashboard')
     } else {
       if (!form.fullName.trim()) { setError('Введите имя'); setLoading(false); return }
-      const { error } = await signUp(form.email, form.password, form.fullName, form.role)
+      const { data: valid } = await supabase.rpc('check_trainer_invite', { invite })
+      if (!valid) {
+        setError('Приглашение недействительно или уже использовано. Попросите новую ссылку.')
+        setLoading(false)
+        return
+      }
+      const { error } = await signUp(form.email, form.password, form.fullName, 'trainer', { invite_code: invite })
       if (error) setError(error.message)
       else setError('Проверьте email для подтверждения аккаунта')
     }
@@ -114,19 +123,6 @@ export default function AuthPage() {
               </div>
             </div>
 
-            {mode === 'register' && (
-              <div className="form-group">
-                <label className="form-label">Роль</label>
-                <select
-                  className="form-select"
-                  value={form.role}
-                  onChange={e => set('role', e.target.value)}
-                >
-                  <option value="trainer">Тренер</option>
-                  <option value="client">Клиент</option>
-                </select>
-              </div>
-            )}
 
             {error && (
               <div style={{
@@ -147,12 +143,16 @@ export default function AuthPage() {
 
           <div style={{ textAlign: 'center', marginTop: 20, fontSize: 14, color: 'var(--text-secondary)' }}>
             {mode === 'login' ? (
-              <>Нет аккаунта?{' '}
-                <button className="btn-ghost" style={{ padding: 0, color: 'var(--accent)', background: 'none', border: 'none', cursor: 'pointer', fontSize: 14 }}
-                  onClick={() => setMode('register')}>
-                  Создать
-                </button>
-              </>
+              invite ? (
+                <>Есть приглашение?{' '}
+                  <button className="btn-ghost" style={{ padding: 0, color: 'var(--accent)', background: 'none', border: 'none', cursor: 'pointer', fontSize: 14 }}
+                    onClick={() => setMode('register')}>
+                    Зарегистрироваться
+                  </button>
+                </>
+              ) : (
+                <span style={{ fontSize: 13, color: 'var(--text-muted)' }}>Регистрация тренеров — по приглашению</span>
+              )
             ) : (
               <>Уже есть аккаунт?{' '}
                 <button className="btn-ghost" style={{ padding: 0, color: 'var(--accent)', background: 'none', border: 'none', cursor: 'pointer', fontSize: 14 }}

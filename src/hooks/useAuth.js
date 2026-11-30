@@ -41,12 +41,12 @@ export function AuthProvider({ children }) {
     setLoading(false)
   }
 
-  async function signUp(email, password, fullName, role = 'trainer') {
+  async function signUp(email, password, fullName, role = 'trainer', extra = {}) {
     const { data, error } = await supabase.auth.signUp({
       email,
       password,
       options: {
-        data: { full_name: fullName, role },
+        data: { full_name: fullName, role, ...extra },
       },
     })
     return { data, error }

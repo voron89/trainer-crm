@@ -29,7 +29,9 @@ export default function PaymentsPage() {
     ]).then(([{ data: p }, { data: b }, { data: g }, { data: c }]) => {
       setClients(c || [])
       setPayments(p || [])
-      setBalances(b || [])
+      // Остатки — только своих клиентов: владелец видит базу всех тренеров
+      const own = new Set((c || []).map(x => x.id))
+      setBalances((b || []).filter(x => own.has(x.client_id)))
       setGymRents(g || [])
       setLoading(false)
     })
