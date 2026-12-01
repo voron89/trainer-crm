@@ -6,6 +6,7 @@ import { useBiometricLock } from '../hooks/useBiometricLock'
 import { usePushNotifications } from '../hooks/usePushNotifications'
 import { supabase } from '../lib/supabase'
 import { tgLink } from '../components/clients/TelegramLinkButton'
+import MyDataCard from '../components/settings/MyDataCard'
 import {
   Bell, MessageCircle, Send, BarChart2, Trash2, AlertTriangle,
   ChevronRight, ScanFace, Shield,
@@ -194,6 +195,9 @@ export default function SettingsPage() {
         )}
       </div>
 
+      {/* ── Мои данные: что видит владелец сети ───────── */}
+      {isTrainer && !profile?.is_owner && <MyDataCard userId={user?.id} />}
+
       {/* ── Разделы, скрытые на телефоне ──────────────── */}
       {isTrainer && (
         <div className="card" style={{ marginBottom: 16, padding: 0, overflow: 'hidden' }}>
@@ -237,7 +241,9 @@ export default function SettingsPage() {
           <div>
             <div style={{ fontWeight: 600, fontSize: 15, marginBottom: 6 }}>Удалить аккаунт</div>
             <p style={{ color: 'var(--text-secondary)', fontSize: 13, lineHeight: 1.55 }}>
-              {isTrainer
+              {isTrainer && !profile?.is_owner
+                ? 'Аккаунт и все ваши данные в CRM удаляются навсегда: карточки клиентов, программы, расписание, оплаты и статистика. Клиенты потеряют доступ к своим планам. Копия этих данных остаётся у владельца сети (только для просмотра) — см. «Мои данные».'
+                : isTrainer
                 ? 'Аккаунт и все связанные данные удаляются навсегда: карточки клиентов, программы, расписание, оплаты и статистика. Клиенты потеряют доступ к своим планам. Восстановить это нельзя.'
                 : 'Аккаунт удаляется навсегда, доступ к программам и расписанию пропадёт. Тренер сохранит обезличенную запись о занятиях для своей отчётности — без вашего имени, телефона и email.'}
             </p>

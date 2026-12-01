@@ -20,6 +20,12 @@ const TABS = [
   { id: 'invites', label: 'Приглашения', icon: UserPlus },
 ]
 
+// Журнал просмотров: тренер видит, когда владелец открывал его данные (миграция 09)
+const logView = (action, trainers, client = null) => {
+  const ids = [...new Set(trainers.filter(Boolean))]
+  if (ids.length) supabase.rpc('log_owner_view', { p_action: action, p_trainers: ids, p_client: client }).then(() => {})
+}
+
 const money = n => `${Math.round(n || 0).toLocaleString('ru-RU')} грн`
 const inRange = (d, a, b) => { const x = new Date(d); return x >= a && x <= b }
 
@@ -70,10 +76,13 @@ function TrainersTab() {
       supabase.from('payments').select('trainer_id, client_id, amount, package_size, payment_date, status').eq('status', 'paid').gte('payment_date', yearStart.slice(0, 10)),
       supabase.from('schedule').select('trainer_id, status, scheduled_at').gte('scheduled_at', yearStart),
       supabase.from('gym_rent').select('trainer_id, client_id, sessions_paid, price_per_session'),
-    ]).then(([t, c, p, s, g]) => setData({
-      trainers: t.data || [], clients: c.data || [], payments: p.data || [],
-      sessions: s.data || [], rents: g.data || [],
-    }))
+    ]).then(([t, c, p, s, g]) => {
+      setData({
+        trainers: t.data || [], clients: c.data || [], payments: p.data || [],
+        sessions: s.data || [], rents: g.data || [],
+      })
+      logView('stats', (t.data || []).map(x => x.id))
+    })
   }, [])
 
   const rows = useMemo(() => {
@@ -200,7 +209,10 @@ function ArchiveTab() {
     Promise.all([
       supabase.from('owner_archive').select('entity, entity_id, trainer_id, client_id, data, created_at, deleted_at'),
       supabase.from('profiles').select('id, full_name').eq('role', 'trainer'),
-    ]).then(([a, t]) => { setRows(a.data || []); setTrainers(t.data || []) })
+    ]).then(([a, t]) => {
+      setRows(a.data || []); setTrainers(t.data || [])
+      logView('clients', (a.data || []).filter(r => r.entity === 'clients').map(r => r.trainer_id))
+    })
   }, [])
 
   const clients = useMemo(() => {
@@ -225,6 +237,7 @@ function ArchiveTab() {
     (!q || [c.full_name, c.phone, c.email, c.telegram].join(' ').toLowerCase().includes(q.toLowerCase())))
 
   function exportCsv() {
+    logView('export', list.map(c => c.trainer_id))
     const cols = ['full_name', 'phone', 'email', 'telegram', 'trainer', 'client_type', 'status', 'goal', 'created_at', 'paid', 'payCount', 'sessions', 'deleted_at']
     const head = ['Имя', 'Телефон', 'Email', 'Telegram', 'Тренер', 'Тип', 'Статус', 'Цель', 'Добавлен', 'Оплачено, грн', 'Оплат', 'Тренировок', 'Удалён у тренера']
     const esc = v => `"${String(v ?? '').replace(/"/g, '""')}"`
@@ -286,6 +299,7 @@ function ArchiveTab() {
 }
 
 function ArchiveClient({ client, rows, onClose }) {
+  useEffect(() => { logView('client_card', [client.trainer_id], client.id) }, [client.id, client.trainer_id])
   const of = entity => rows.filter(r => r.entity === entity && r.client_id === client.id)
   const pays = of('payments').map(r => r.data).sort((a, b) => (b.payment_date || '').localeCompare(a.payment_date || ''))
   const sessions = of('schedule').map(r => r.data).sort((a, b) => (b.scheduled_at || '').localeCompare(a.scheduled_at || ''))
