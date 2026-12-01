@@ -2,13 +2,14 @@
 //
 // Панель владельца сети. Только чтение: изменить данные тренеров нельзя
 // (в базе у владельца есть только SELECT-политики).
-//   • Тренеры — статистика каждого тренера
+//   • Тренеры — статистика каждого тренера (только то, что тренер разрешил
+//     в «Мои данные»; данные приходят из rpc owner_network, миграция 10)
 //   • База клиентов — архив всех клиентов всех тренеров (тренерам недоступен)
 //   • Приглашения — ссылки для регистрации новых тренеров
 import { useState, useEffect, useMemo } from 'react'
 import { format, startOfMonth, endOfMonth, subMonths, startOfYear } from 'date-fns'
 import { ru } from 'date-fns/locale'
-import { Users, Database, UserPlus, Copy, Check, X, Download, Search } from 'lucide-react'
+import { Users, Database, UserPlus, Copy, Check, X, Download, Search, EyeOff } from 'lucide-react'
 import { supabase } from '../lib/supabase'
 import { useAuth } from '../hooks/useAuth'
 import { CLIENT_TYPE_LABELS, STATUS_LABELS } from '../types'
@@ -64,24 +65,24 @@ export default function OwnerPage() {
 
 // ─── Тренеры ─────────────────────────────────────────────────────────────
 
+// Что тренер разрешил показывать владельцу (миграция 10)
+const VIS_LABELS = {
+  stats: 'статистика', clients: 'клиенты', contacts: 'контакты', notes: 'заметки',
+  payments: 'оплаты', schedule: 'тренировки', programs: 'программы',
+}
+
 function TrainersTab() {
   const [data, setData] = useState(null)
+  const [error, setError] = useState('')
   const [open, setOpen] = useState(null)
 
   useEffect(() => {
-    const yearStart = startOfYear(new Date()).toISOString()
-    Promise.all([
-      supabase.from('profiles').select('id, full_name, is_owner, created_at, telegram_chat_id').eq('role', 'trainer').order('created_at'),
-      supabase.from('clients').select('id, trainer_id, full_name, status, client_type, phone, created_at'),
-      supabase.from('payments').select('trainer_id, client_id, amount, package_size, payment_date, status').eq('status', 'paid').gte('payment_date', yearStart.slice(0, 10)),
-      supabase.from('schedule').select('trainer_id, status, scheduled_at').gte('scheduled_at', yearStart),
-      supabase.from('gym_rent').select('trainer_id, client_id, sessions_paid, price_per_session'),
-    ]).then(([t, c, p, s, g]) => {
-      setData({
-        trainers: t.data || [], clients: c.data || [], payments: p.data || [],
-        sessions: s.data || [], rents: g.data || [],
-      })
-      logView('stats', (t.data || []).map(x => x.id))
+    supabase.rpc('owner_network').then(({ data: d, error: e }) => {
+      if (e) { setError(e.message); setData([]); return }
+      setData(d || [])
+      const ids = k => (d || []).filter(t => t.visible?.[k]).map(t => t.id)
+      logView('stats', ids('stats'))
+      logView('clients', ids('clients'))
     })
   }, [])
 
@@ -90,31 +91,24 @@ function TrainersTab() {
     const now = new Date()
     const mStart = startOfMonth(now), mEnd = endOfMonth(now)
     const pStart = startOfMonth(subMonths(now, 1)), pEnd = endOfMonth(subMonths(now, 1))
-    return data.trainers.map(t => {
-      const cl = data.clients.filter(c => c.trainer_id === t.id)
-      const pay = data.payments.filter(p => p.trainer_id === t.id)
-      const ses = data.sessions.filter(s => s.trainer_id === t.id)
-      const sum = l => l.reduce((a, p) => a + Number(p.amount || 0), 0)
+    const yStart = startOfYear(now)
+    return data.map(t => {
+      if (!t.stats) return { ...t }
+      const pay = t.stats.payments || [], ses = t.stats.sessions || [], cl = t.stats.clients || []
+      const sum = (l, k = 'amount') => l.reduce((a, p) => a + Number(p[k] || 0), 0)
       const monthPay = pay.filter(p => inRange(p.payment_date, mStart, mEnd))
-      // Аренда зала: только по клиентам зала, по цене из настроек аренды клиента
-      const gymIds = new Set(cl.filter(c => (c.client_type || 'gym') === 'gym').map(c => c.id))
-      const rentOf = list => list.filter(p => gymIds.has(p.client_id)).reduce((a, p) => {
-        const r = data.rents.find(x => x.client_id === p.client_id)
-        return a + (p.package_size || 0) * (r?.price_per_session || 0)
-      }, 0)
-      const byType = Object.keys(CLIENT_TYPE_LABELS).map(k => ({
-        type: k, n: cl.filter(c => (c.client_type || 'gym') === k && c.status === 'active').length,
-      }))
+      const yearPay = pay.filter(p => new Date(p.payment_date) >= yStart)
       return {
         ...t,
-        clients: cl,
         active: cl.filter(c => c.status === 'active').length,
-        byType,
+        byType: Object.keys(CLIENT_TYPE_LABELS).map(k => ({
+          type: k, n: cl.filter(c => c.client_type === k && c.status === 'active').length,
+        })),
         month: sum(monthPay),
-        monthRent: rentOf(monthPay),
+        monthRent: sum(monthPay, 'rent'),
         prevMonth: sum(pay.filter(p => inRange(p.payment_date, pStart, pEnd))),
-        year: sum(pay),
-        yearRent: rentOf(pay),
+        year: sum(yearPay),
+        yearRent: sum(yearPay, 'rent'),
         doneMonth: ses.filter(s => s.status === 'completed' && inRange(s.scheduled_at, mStart, mEnd)).length,
         plannedMonth: ses.filter(s => s.status === 'planned' && inRange(s.scheduled_at, mStart, mEnd)).length,
         missedMonth: ses.filter(s => s.status === 'missed' && inRange(s.scheduled_at, mStart, mEnd)).length,
@@ -124,14 +118,18 @@ function TrainersTab() {
 
   if (!data) return <div className="loading-spinner"><div className="spinner" /></div>
 
-  const total = rows.reduce((a, r) => ({
+  const withStats = rows.filter(r => r.stats)
+  const total = withStats.reduce((a, r) => ({
     active: a.active + r.active, month: a.month + r.month, year: a.year + r.year,
     net: a.net + r.month - r.monthRent, done: a.done + r.doneMonth,
   }), { active: 0, month: 0, year: 0, net: 0, done: 0 })
+  const hiddenStats = rows.length - withStats.length
 
   return (
     <>
-      <div className="stats-grid" style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(160px, 1fr))', gap: 12, marginBottom: 20 }}>
+      {error && <div className="card" style={{ color: 'var(--danger)', marginBottom: 12, fontSize: 13 }}>Не удалось загрузить: {error}</div>}
+
+      <div className="stats-grid" style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(160px, 1fr))', gap: 12, marginBottom: 8 }}>
         <Stat label="Тренеров" value={rows.length} />
         <Stat label="Активных клиентов" value={total.active} />
         <Stat label="Доход за месяц" value={money(total.month)} />
@@ -139,58 +137,93 @@ function TrainersTab() {
         <Stat label="Доход за год" value={money(total.year)} />
         <Stat label="Тренировок за месяц" value={total.done} />
       </div>
+      <div style={{ fontSize: 12, color: 'var(--text-muted)', marginBottom: 20 }}>
+        {hiddenStats > 0
+          ? `Итоги без ${hiddenStats} ${hiddenStats === 1 ? 'тренера, который скрыл' : 'тренеров, которые скрыли'} статистику.`
+          : 'Каждый тренер сам выбирает, что вам видно (Профиль → Мои данные).'}
+      </div>
 
-      {rows.map(r => (
-        <div key={r.id} className="card" style={{ marginBottom: 12 }}>
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12, flexWrap: 'wrap', cursor: 'pointer' }}
-            onClick={() => setOpen(open === r.id ? null : r.id)}>
-            <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-              <div className="avatar" style={{ width: 38, height: 38 }}>{r.full_name?.slice(0, 1)}</div>
-              <div>
-                <div style={{ fontWeight: 600 }}>{r.full_name}{r.is_owner && <span style={{ fontSize: 11, color: 'var(--accent)', marginLeft: 8 }}>владелец</span>}</div>
-                <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>
-                  с {format(new Date(r.created_at), 'd MMM yyyy', { locale: ru })} · {r.telegram_chat_id ? 'бот подключён' : 'бот не подключён'}
+      {rows.map(r => {
+        const hidden = Object.entries(r.visible || {}).filter(([, v]) => !v).map(([k]) => VIS_LABELS[k])
+        return (
+          <div key={r.id} className="card" style={{ marginBottom: 12 }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12, flexWrap: 'wrap', cursor: 'pointer' }}
+              onClick={() => setOpen(open === r.id ? null : r.id)}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+                <div className="avatar" style={{ width: 38, height: 38 }}>{r.full_name?.slice(0, 1)}</div>
+                <div>
+                  <div style={{ fontWeight: 600 }}>{r.full_name}{r.is_owner && <span style={{ fontSize: 11, color: 'var(--accent)', marginLeft: 8 }}>владелец</span>}</div>
+                  <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>
+                    с {format(new Date(r.created_at), 'd MMM yyyy', { locale: ru })} · {r.bot ? 'бот подключён' : 'бот не подключён'}
+                  </div>
+                  {hidden.length > 0 && (
+                    <div style={{ fontSize: 11, color: 'var(--text-muted)', marginTop: 2 }}>
+                      <EyeOff size={11} style={{ verticalAlign: -1 }} /> скрыто тренером: {hidden.join(', ')}
+                    </div>
+                  )}
                 </div>
               </div>
+              {r.stats ? (
+                <div style={{ display: 'flex', gap: 18, fontSize: 13, flexWrap: 'wrap' }}>
+                  <Mini label="активных" value={r.active} />
+                  <Mini label="месяц" value={money(r.month)} />
+                  <Mini label="чистыми" value={money(r.month - r.monthRent)} />
+                  <Mini label="тренировок" value={`${r.doneMonth} / ${r.doneMonth + r.plannedMonth}`} />
+                </div>
+              ) : (
+                <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>статистика скрыта</div>
+              )}
             </div>
-            <div style={{ display: 'flex', gap: 18, fontSize: 13, flexWrap: 'wrap' }}>
-              <Mini label="активных" value={r.active} />
-              <Mini label="месяц" value={money(r.month)} />
-              <Mini label="чистыми" value={money(r.month - r.monthRent)} />
-              <Mini label="тренировок" value={`${r.doneMonth} / ${r.doneMonth + r.plannedMonth}`} />
-            </div>
-          </div>
 
-          {open === r.id && (
-            <div style={{ marginTop: 16, borderTop: '1px solid var(--border)', paddingTop: 14 }}>
-              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(150px, 1fr))', gap: 10, marginBottom: 14 }}>
-                <Stat small label="Прошлый месяц" value={money(r.prevMonth)} />
-                <Stat small label="Аренда за месяц" value={money(r.monthRent)} />
-                <Stat small label="Доход за год" value={money(r.year)} />
-                <Stat small label="Чистыми за год" value={money(r.year - r.yearRent)} />
-                <Stat small label="Пропущено в месяце" value={r.missedMonth} />
-                {r.byType.map(t => <Stat small key={t.type} label={CLIENT_TYPE_LABELS[t.type]} value={`${t.n} акт.`} />)}
+            {open === r.id && (
+              <div style={{ marginTop: 16, borderTop: '1px solid var(--border)', paddingTop: 14 }}>
+                {r.stats && (
+                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(150px, 1fr))', gap: 10, marginBottom: 14 }}>
+                    <Stat small label="Прошлый месяц" value={money(r.prevMonth)} />
+                    <Stat small label="Аренда за месяц" value={money(r.monthRent)} />
+                    <Stat small label="Доход за год" value={money(r.year)} />
+                    <Stat small label="Чистыми за год" value={money(r.year - r.yearRent)} />
+                    <Stat small label="Пропущено в месяце" value={r.missedMonth} />
+                    {r.byType.map(t => <Stat small key={t.type} label={CLIENT_TYPE_LABELS[t.type]} value={`${t.n} акт.`} />)}
+                  </div>
+                )}
+                {r.clients ? (
+                  <div style={{ overflowX: 'auto' }}>
+                    <table className="table" style={{ width: '100%', fontSize: 13 }}>
+                      <thead><tr>
+                        <th>Клиент</th><th>Тип</th><th>Статус</th>
+                        {r.visible.contacts && <th>Контакты</th>}
+                        {r.visible.notes && <th>Цель</th>}
+                        {r.visible.payments && <th>Оплачено</th>}
+                        {r.visible.schedule && <th>Трен.</th>}
+                        {r.visible.programs && <th>Программы</th>}
+                        <th>С</th>
+                      </tr></thead>
+                      <tbody>
+                        {r.clients.map(c => (
+                          <tr key={c.id}>
+                            <td>{c.full_name}</td>
+                            <td><ClientTypeBadge type={c.client_type} /></td>
+                            <td>{STATUS_LABELS[c.status] || c.status}</td>
+                            {r.visible.contacts && <td style={{ fontSize: 12 }}>{[c.phone, c.email].filter(Boolean).join(' · ') || '—'}</td>}
+                            {r.visible.notes && <td style={{ fontSize: 12 }}>{c.goal || '—'}</td>}
+                            {r.visible.payments && <td>{money(c.paid)}{c.last_payment && <div style={{ fontSize: 11, color: 'var(--text-muted)' }}>посл. {format(new Date(c.last_payment), 'dd.MM.yy')}</div>}</td>}
+                            {r.visible.schedule && <td>{c.done}{c.next_session && <div style={{ fontSize: 11, color: 'var(--text-muted)' }}>след. {format(new Date(c.next_session), 'dd.MM HH:mm')}</div>}</td>}
+                            {r.visible.programs && <td style={{ fontSize: 12 }}>{(c.programs || []).join(', ') || '—'}</td>}
+                            <td>{format(new Date(c.created_at), 'dd.MM.yy')}</td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                ) : (
+                  <div style={{ fontSize: 13, color: 'var(--text-muted)' }}>Тренер скрыл список клиентов.</div>
+                )}
               </div>
-              <div style={{ overflowX: 'auto' }}>
-                <table className="table" style={{ width: '100%', fontSize: 13 }}>
-                  <thead><tr><th>Клиент</th><th>Тип</th><th>Статус</th><th>Телефон</th><th>С</th></tr></thead>
-                  <tbody>
-                    {r.clients.map(c => (
-                      <tr key={c.id}>
-                        <td>{c.full_name}</td>
-                        <td><ClientTypeBadge type={c.client_type} /></td>
-                        <td>{STATUS_LABELS[c.status] || c.status}</td>
-                        <td>{c.phone || '—'}</td>
-                        <td>{format(new Date(c.created_at), 'dd.MM.yy')}</td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            </div>
-          )}
-        </div>
-      ))}
+            )}
+          </div>
+        )
+      })}
     </>
   )
 }
