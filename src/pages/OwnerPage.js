@@ -9,8 +9,9 @@
 import { useState, useEffect, useMemo } from 'react'
 import { format, startOfMonth, endOfMonth, subMonths, startOfYear } from 'date-fns'
 import { ru } from 'date-fns/locale'
-import { Users, Database, UserPlus, Copy, Check, X, Download, Search, EyeOff } from 'lucide-react'
+import { Users, Database, UserPlus, Copy, Check, X, Download, Search, EyeOff, Send } from 'lucide-react'
 import { supabase } from '../lib/supabase'
+import { PUBLIC_URL, TRAINER_GUIDE_URL } from '../lib/publicUrl'
 import { useAuth } from '../hooks/useAuth'
 import { CLIENT_TYPE_LABELS, STATUS_LABELS } from '../types'
 import ClientTypeBadge from '../components/clients/ClientTypeBadge'
@@ -417,7 +418,7 @@ function InvitesTab({ ownerId }) {
     .then(({ data }) => setInvites(data || []))
   useEffect(() => { load() }, [])
 
-  const link = code => `${window.location.origin}/login?invite=${code}`
+  const link = code => `${PUBLIC_URL}/login?invite=${code}`
 
   async function create() {
     setError('')
@@ -430,10 +431,30 @@ function InvitesTab({ ownerId }) {
     load()
   }
 
-  async function copy(code) {
-    const text = `Приглашение в Trainer CRM: ${link(code)}`
-    try { if (navigator.share) await navigator.share({ text }); else await navigator.clipboard.writeText(text) } catch (_) {}
-    setCopied(code); setTimeout(() => setCopied(null), 2000)
+  // Текст приглашения: ссылка на регистрацию + инструкция. Ссылки — полные
+  // https-адреса на отдельных строках, чтобы Telegram сделал их кликабельными.
+  const message = i => [
+    'Приглашение в Voronovskiy Lab CRM 👋',
+    '',
+    `1. Регистрация (ссылка одноразовая, действует до ${format(new Date(i.expires_at), 'dd.MM.yyyy')}):`,
+    link(i.code),
+    '',
+    '2. Инструкция: регистрация, приложение на телефоне и Telegram-бот:',
+    TRAINER_GUIDE_URL,
+  ].join('\n')
+
+  async function share(i) {
+    const text = message(i)
+    try {
+      if (navigator.share) await navigator.share({ text })
+      else await navigator.clipboard.writeText(text)
+    } catch (_) { return }
+    setCopied(i.code); setTimeout(() => setCopied(null), 2000)
+  }
+
+  async function copy(i) {
+    try { await navigator.clipboard.writeText(message(i)) } catch (_) { return }
+    setCopied(i.code); setTimeout(() => setCopied(null), 2000)
   }
 
   const state = i => i.used_by ? ['Использовано', 'var(--success)']
@@ -468,8 +489,13 @@ function InvitesTab({ ownerId }) {
             </div>
             <span style={{ fontSize: 12, color, fontWeight: 600 }}>{label}</span>
             {active && <>
-              <button className="btn btn-secondary btn-sm" onClick={() => copy(i.code)}>
-                {copied === i.code ? <Check size={13} /> : <Copy size={13} />} {copied === i.code ? 'Скопировано' : 'Ссылка'}
+              {navigator.share && (
+                <button className="btn btn-primary btn-sm" onClick={() => share(i)}>
+                  <Send size={13} /> Отправить
+                </button>
+              )}
+              <button className="btn btn-secondary btn-sm" onClick={() => copy(i)}>
+                {copied === i.code ? <Check size={13} /> : <Copy size={13} />} {copied === i.code ? 'Скопировано' : 'Копировать'}
               </button>
               <button className="btn-icon" title="Отозвать" onClick={() => revoke(i.code)}><X size={14} /></button>
             </>}

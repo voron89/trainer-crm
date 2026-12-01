@@ -1,6 +1,7 @@
 // src/pages/ClientRequestsPage.js
 import { useState, useEffect } from 'react'
 import { useAuth } from '../hooks/useAuth'
+import { PUBLIC_URL } from '../lib/publicUrl'
 import { supabase } from '../lib/supabase'
 import { useClients } from '../hooks/useClients'
 import { Check, X, Clock, Copy, UserPlus, Mail, Trash2 } from 'lucide-react'
@@ -36,7 +37,7 @@ export default function ClientRequestsPage() {
 
   useEffect(() => {
     if (profile) {
-      setInviteLink(`${window.location.origin}/register/${profile.id}`)
+      setInviteLink(`${PUBLIC_URL}/register/${profile.id}`)
       fetchRequests()
     }
   }, [profile])
@@ -95,7 +96,7 @@ export default function ClientRequestsPage() {
         profile_id: userId || null,
       })
 
-      const loginUrl = `${window.location.origin}/login`
+      const loginUrl = `${PUBLIC_URL}/login`
       const emailToUse = req.email || `${(req.phone || '').replace(/\D/g, '')}@voronovskiy-lab.com`
 
       // Сохраняем credentials в заявке
