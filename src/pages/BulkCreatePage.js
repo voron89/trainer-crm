@@ -1,6 +1,7 @@
 // src/pages/BulkCreatePage.js
 import { useState, useEffect } from 'react'
 import { useAuth } from '../hooks/useAuth'
+import { PUBLIC_URL, CLIENT_GUIDE_URL } from '../lib/publicUrl'
 import { supabase } from '../lib/supabase'
 import { Copy, Send, RefreshCw } from 'lucide-react'
 
@@ -128,7 +129,7 @@ export default function BulkCreatePage() {
     const password = r.password
     if (!password) return
     navigator.clipboard.writeText(
-      `Добрий день, ${client.full_name}!\n\nВаш доступ в особистий кабінет:\n🔗 https://voronovskiy-lab-crm.vercel.app/login\n📧 Логін: ${email}\n🔑 Пароль: ${password}\n\nРекомендую змінити пароль після першого входу 💪`
+      `Добрий день, ${client.full_name}!\n\nВаш доступ в особистий кабінет:\n🔗 ${PUBLIC_URL}/login\n📧 Логін: ${email}\n🔑 Пароль: ${password}\n\n📘 Як користуватися кабінетом:\n${CLIENT_GUIDE_URL}`
     )
   }
 
@@ -144,7 +145,7 @@ export default function BulkCreatePage() {
 
     setSending(prev => ({ ...prev, [client.id]: true }))
     try {
-      const text = `Добрий день, ${client.full_name}! 👋\n\nВаш доступ в особистий кабінет тренера:\n🔗 https://voronovskiy-lab-crm.vercel.app/login\n📧 Логін: ${email}\n🔑 Пароль: ${password}\n\nРекомендую змінити пароль після першого входу 💪`
+      const text = `Добрий день, ${client.full_name}! 👋\n\nВаш доступ в особистий кабінет тренера:\n🔗 ${PUBLIC_URL}/login\n📧 Логін: ${email}\n🔑 Пароль: ${password}\n\n📘 Як користуватися кабінетом:\n${CLIENT_GUIDE_URL}`
 
       const { data: { session } } = await supabase.auth.getSession()
       await fetch(`${process.env.REACT_APP_SUPABASE_URL}/functions/v1/smooth-action`, {

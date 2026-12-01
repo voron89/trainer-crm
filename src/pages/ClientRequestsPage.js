@@ -1,7 +1,7 @@
 // src/pages/ClientRequestsPage.js
 import { useState, useEffect } from 'react'
 import { useAuth } from '../hooks/useAuth'
-import { PUBLIC_URL } from '../lib/publicUrl'
+import { PUBLIC_URL, CLIENT_GUIDE_URL } from '../lib/publicUrl'
 import { supabase } from '../lib/supabase'
 import { useClients } from '../hooks/useClients'
 import { Check, X, Clock, Copy, UserPlus, Mail, Trash2 } from 'lucide-react'
@@ -136,7 +136,7 @@ export default function ClientRequestsPage() {
               headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${authSess?.access_token}` },
               body: JSON.stringify({
                 type: 'approved_client',
-                data: { client_chat_id: chatId, client_name: req.full_name, login_url: loginUrl, login_email: emailToUse, login_password: password }
+                data: { client_chat_id: chatId, client_name: req.full_name, login_url: loginUrl, login_email: emailToUse, login_password: password, guide_url: CLIENT_GUIDE_URL }
               })
             })
           }
@@ -201,6 +201,7 @@ export default function ClientRequestsPage() {
             <div>🔗 <strong>Ссылка:</strong> {approvedInfo.loginUrl}</div>
             <div>📧 <strong>Логин:</strong> {approvedInfo.email}</div>
             <div>🔑 <strong>Пароль:</strong> {approvedInfo.password}</div>
+            <div>📘 <strong>Инструкция:</strong> прикладывается к сообщению</div>
             {approvedInfo.telegram && <div>💬 <strong>Telegram:</strong> {approvedInfo.telegram}</div>}
           </div>
           <p style={{ fontSize: 12, color: 'var(--warning)', marginBottom: 12 }}>
@@ -208,10 +209,10 @@ export default function ClientRequestsPage() {
             Если потеряется, новый можно выдать в разделе «Доступы».
           </p>
           <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
-            <button className="btn btn-primary btn-sm" onClick={() => navigator.clipboard.writeText(`Доступ в личный кабинет:\n🔗 ${approvedInfo.loginUrl}\n📧 Логин: ${approvedInfo.email}\n🔑 Пароль: ${approvedInfo.password}`)}>
+            <button className="btn btn-primary btn-sm" onClick={() => navigator.clipboard.writeText(`Доступ в личный кабинет:\n🔗 ${approvedInfo.loginUrl}\n📧 Логин: ${approvedInfo.email}\n🔑 Пароль: ${approvedInfo.password}\n\n📘 Как пользоваться кабинетом:\n${CLIENT_GUIDE_URL}`)}>
               <Copy size={13} /> Скопировать данные
             </button>
-            <a href={`mailto:${approvedInfo.email}?subject=Доступ в личный кабинет&body=Добрый день, ${approvedInfo.name}!%0A%0AВаш доступ:%0A🔗 ${approvedInfo.loginUrl}%0A📧 Логин: ${approvedInfo.email}%0A🔑 Пароль: ${approvedInfo.password}`}
+            <a href={`mailto:${approvedInfo.email}?subject=Доступ в личный кабинет&body=Добрый день, ${approvedInfo.name}!%0A%0AВаш доступ:%0A🔗 ${approvedInfo.loginUrl}%0A📧 Логин: ${approvedInfo.email}%0A🔑 Пароль: ${approvedInfo.password}%0A%0A📘 Как пользоваться кабинетом:%0A${encodeURIComponent(CLIENT_GUIDE_URL)}`}
               className="btn btn-secondary btn-sm">
               <Mail size={13} /> Открыть в почте
             </a>

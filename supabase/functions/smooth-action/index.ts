@@ -194,10 +194,11 @@ serve(async (req) => {
     }
 
     if (type === "approved_client") {
-      const { client_chat_id, client_name, login_url, login_email, login_password } = data
+      const { client_chat_id, client_name, login_url, login_email, login_password, guide_url } = data
       if (client_chat_id) {
         await sendTelegram(client_chat_id,
-          `🎉 <b>Вітаємо, ${client_name}!</b>\n\nТренер підтвердив вашу заявку.\n\nВаш доступ до особистого кабінету:\n🔗 ${login_url}\n📧 Логін: <code>${login_email}</code>\n🔑 Пароль: <code>${login_password}</code>\n\nРекомендуємо змінити пароль після першого входу 💪`
+          `🎉 <b>Вітаємо, ${client_name}!</b>\n\nТренер підтвердив вашу заявку.\n\nВаш доступ до особистого кабінету:\n🔗 ${login_url}\n📧 Логін: <code>${login_email}</code>\n🔑 Пароль: <code>${login_password}</code>` +
+          (typeof guide_url === 'string' && /^https:\/\/[^\s<>"&]+$/.test(guide_url) ? `\n\n📘 Як користуватися кабінетом:\n${guide_url}` : '')
         )
       }
     }
