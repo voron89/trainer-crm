@@ -62,6 +62,7 @@ export default function ClientPortalPage({ tab = 'plan' }) {
   const totalPurchased = payments.filter(p => p.status === 'paid').reduce((s, p) => s + (p.package_size || 0), 0)
   const completedSessions = sessions.filter(s => s.status === 'completed').length
   const remaining = Math.max(0, totalPurchased - completedSessions)
+  const unpaid = clientData.client_type === 'online_coaching' ? 0 : Math.max(0, completedSessions - totalPurchased)
 
   // Следующая тренировка
   const nextSession = sessions.filter(s => s.status === 'planned' && isFuture(new Date(s.scheduled_at)))[0]
@@ -91,7 +92,9 @@ export default function ClientPortalPage({ tab = 'plan' }) {
         <div className="stat-card" style={{ borderLeft: `3px solid ${remaining > 2 ? 'var(--accent)' : 'var(--danger)'}` }}>
           <div className="stat-label">Осталось тренировок</div>
           <div className="stat-value" style={{ color: remaining > 2 ? 'var(--accent)' : 'var(--danger)' }}>{remaining}</div>
-          {needsPayment && <div style={{ fontSize: 11, color: 'var(--danger)', marginTop: 4 }}>⚠️ Пора оплатить</div>}
+          {unpaid > 0
+            ? <div style={{ fontSize: 11, color: 'var(--danger)', marginTop: 4 }}>⚠️ Не оплачено: {unpaid}</div>
+            : needsPayment && <div style={{ fontSize: 11, color: 'var(--danger)', marginTop: 4 }}>⚠️ Пора оплатить</div>}
         </div>
         <div className="stat-card">
           <div className="stat-label">Выполнено всего</div>
@@ -234,7 +237,14 @@ export default function ClientPortalPage({ tab = 'plan' }) {
             </div>
           </div>
 
-          {needsPayment && (
+          {unpaid > 0 && (
+            <div style={{ background: 'rgba(239,68,68,0.1)', border: '1px solid rgba(239,68,68,0.35)', borderRadius: 'var(--radius-sm)', padding: '12px 16px', marginBottom: 20 }}>
+              <div style={{ fontSize: 14, fontWeight: 600, color: 'var(--danger)', marginBottom: 4 }}>Не оплачено тренировок: {unpaid}</div>
+              <div style={{ fontSize: 13, color: 'var(--text-secondary)' }}>Проведено больше, чем оплачено. Новая оплата сначала закроет эти тренировки.</div>
+            </div>
+          )}
+
+          {needsPayment && unpaid === 0 && (
             <div style={{ background: 'rgba(245,158,11,0.1)', border: '1px solid rgba(245,158,11,0.3)', borderRadius: 'var(--radius-sm)', padding: '12px 16px', marginBottom: 20 }}>
               <div style={{ fontSize: 14, fontWeight: 600, color: 'var(--warning)', marginBottom: 4 }}>⚠️ Скоро закончатся тренировки</div>
               <div style={{ fontSize: 13, color: 'var(--text-secondary)' }}>Осталось {remaining} тренировки — свяжитесь с тренером для продления</div>

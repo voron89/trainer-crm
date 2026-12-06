@@ -217,6 +217,21 @@ export default function PaymentsTab({ clientId, client = null }) {
         </div>
       </div>
 
+      {/* ── НЕ ОПЛАЧЕНО ─────────────────────────────────────── */}
+      {balance.sessions_unpaid > 0 && (
+        <div style={{ background: 'rgba(239,68,68,0.1)', border: '1px solid rgba(239,68,68,0.35)', borderRadius: 'var(--radius-sm)', padding: '12px 16px', marginBottom: 24 }}>
+          <div style={{ fontSize: 15, fontWeight: 700, color: 'var(--danger)' }}>
+            Не оплачено: {balance.sessions_unpaid} {balance.sessions_unpaid === 1 ? 'тренировка' : balance.sessions_unpaid < 5 ? 'тренировки' : 'тренировок'}
+            {balance.debt_amount ? ` · ≈ ${balance.debt_amount.toLocaleString('ru-RU')} грн` : ''}
+          </div>
+          <div style={{ fontSize: 13, color: 'var(--text-secondary)', marginTop: 4, lineHeight: 1.5 }}>
+            Проведено {balance.total_used}, оплачено {balance.total_purchased}.
+            {balance.price_per_session ? ` Сумма — по цене последней оплаты (${Math.round(balance.price_per_session)} грн за тренировку).` : ''}
+            {' '}Следующая оплата сначала закроет долг.
+          </div>
+        </div>
+      )}
+
       {balance.total_purchased > 0 && (
         <div style={{ marginBottom: 24 }}>
           <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 12, color: 'var(--text-muted)', marginBottom: 6 }}>

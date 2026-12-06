@@ -344,6 +344,18 @@ async function runReminders() {
 
 // ── Утренняя сводка тренеру ──────────────────────────────────
 
+// Проведённые, но не оплаченные тренировки активных клиентов (миграция 12)
+async function debtAlerts(trainerId: string) {
+  const { data } = await admin.from('client_session_balance')
+    .select('full_name, sessions_unpaid, debt_amount')
+    .eq('trainer_id', trainerId).eq('status', 'active').gt('sessions_unpaid', 0)
+    .order('sessions_unpaid', { ascending: false })
+  if (!data?.length) return ''
+  const lines = (data as any[]).map(d =>
+    `• ${esc(d.full_name)} — ${d.sessions_unpaid} тр.${d.debt_amount ? `, ${Number(d.debt_amount).toLocaleString('ru-RU')} грн` : ''}`)
+  return `💸 <b>Не оплачено</b>\n${lines.join('\n')}`
+}
+
 async function runMorning() {
   if (kyivHour() !== MORNING_HOUR) return { skipped: 'not morning' }
 
@@ -370,8 +382,9 @@ async function runMorning() {
 
     const digest = await buildDayDigest(t.id, 0)
     const coaching = await coachingAlerts(t.id)
-    if (!digest.count && !coaching) continue // ни тренировок, ни новостей — не беспокоим
-    const parts = [digest.count ? digest.text : '', coaching].filter(Boolean)
+    const debts = await debtAlerts(t.id)
+    if (!digest.count && !coaching && !debts) continue // ни тренировок, ни новостей — не беспокоим
+    const parts = [digest.count ? digest.text : '', coaching, debts].filter(Boolean)
     await send(t.telegram_chat_id, `☀️ Доброе утро!\n\n${parts.join('\n\n')}`)
     sent++
   }

@@ -67,7 +67,12 @@ export default function PaymentsPage() {
   // Онлайн-ведение оплачивается помесячно — остаток тренировок к нему не относится
   const typeOf = id => clients.find(c => c.id === id)?.client_type || 'gym'
   const lowBalance = balances.filter(b => b.sessions_remaining <= 2 && b.sessions_remaining >= 0
-    && typeOf(b.client_id) !== 'online_coaching')
+    && !(b.sessions_unpaid > 0) && typeOf(b.client_id) !== 'online_coaching')
+  // Проведено, но не оплачено
+  const debtors = balances.filter(b => b.sessions_unpaid > 0 && typeOf(b.client_id) !== 'online_coaching')
+    .sort((a, b) => (b.debt_amount || 0) - (a.debt_amount || 0) || b.sessions_unpaid - a.sessions_unpaid)
+  const debtSessions = debtors.reduce((s, b) => s + Number(b.sessions_unpaid), 0)
+  const debtTotal = debtors.reduce((s, b) => s + Number(b.debt_amount || 0), 0)
 
   // ── По типам клиентов ───────────────────────────────────────────────
   const inRange = (p, start, end) => { const d = new Date(p.payment_date); return d >= start && d <= end }
@@ -143,7 +148,37 @@ export default function PaymentsPage() {
           <div className="stat-label">Платежей всего</div>
           <div className="stat-value">{payments.length}</div>
         </div>
+        <div className="stat-card" style={debtors.length ? { borderLeft: '3px solid var(--danger)' } : undefined}>
+          <div className="stat-label">Не оплачено</div>
+          <div className="stat-value" style={{ color: debtors.length ? 'var(--danger)' : undefined }}>
+            {debtTotal ? `${debtTotal.toLocaleString('ru-RU')} грн` : `${debtSessions} тр.`}
+          </div>
+          <div style={{ fontSize: 12, color: 'var(--text-muted)', marginTop: 4 }}>
+            {debtors.length ? `${debtSessions} тр. у ${debtors.length} кл.` : 'долгов нет'}
+          </div>
+        </div>
       </div>
+
+      {/* ── НЕ ОПЛАЧЕННЫЕ ТРЕНИРОВКИ ──────────────────────── */}
+      {debtors.length > 0 && (
+        <div className="card" style={{ marginBottom: 24, borderColor: 'rgba(239,68,68,0.45)' }}>
+          <h3 style={{ fontSize: 15, fontWeight: 600, marginBottom: 12, color: 'var(--danger)' }}>
+            Проведено, но не оплачено
+          </h3>
+          {debtors.map(b => (
+            <div key={b.client_id} onClick={() => navigate(`/clients/${b.client_id}`)}
+              style={{ display: 'flex', justifyContent: 'space-between', gap: 12, padding: '8px 0', borderBottom: '1px solid var(--border)', cursor: 'pointer', fontSize: 14 }}>
+              <span>{b.full_name}</span>
+              <span style={{ color: 'var(--danger)', fontSize: 13, whiteSpace: 'nowrap' }}>
+                {b.sessions_unpaid} тр.{b.debt_amount ? ` · ${Number(b.debt_amount).toLocaleString('ru-RU')} грн` : ''}
+              </span>
+            </div>
+          ))}
+          <div style={{ fontSize: 12, color: 'var(--text-muted)', marginTop: 8 }}>
+            Сумма — по цене последней оплаты клиента. Новая оплата пакета сначала закрывает долг.
+          </div>
+        </div>
+      )}
 
       {/* ── ИТОГОВАЯ ТАБЛИЦА ──────────────────────────────── */}
       <div className="card" style={{ marginBottom: 24 }}>
