@@ -129,6 +129,9 @@ export default function ClientsPage() {
                   </div>
                   <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 8, flexWrap: 'wrap' }}>
                     <ClientTypeBadge type={client.client_type} />
+                    {client.free_of_charge && (
+                      <span style={{ fontSize: 11, fontWeight: 600, background: 'var(--bg-input)', color: 'var(--text-secondary)', borderRadius: 10, padding: '1px 8px' }}>без оплаты</span>
+                    )}
                     {unpaid[client.id] > 0 && (
                       <span style={{ fontSize: 11, fontWeight: 700, background: 'rgba(239,68,68,0.15)', color: 'var(--danger)', borderRadius: 10, padding: '1px 8px' }}>
                         не оплачено: {unpaid[client.id]} тр.

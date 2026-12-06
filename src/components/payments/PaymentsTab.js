@@ -22,6 +22,16 @@ export default function PaymentsTab({ clientId, client = null }) {
   // Онлайн-ведение оплачивается помесячно, а не пакетами тренировок.
   const online = isOnline(client)
   const coaching = client?.client_type === 'online_coaching'
+  // «Без оплаты»: тренировки не считаются в долг и не требуют пакета (миграция 13)
+  const [free, setFree] = useState(!!client?.free_of_charge)
+  const [freeSaving, setFreeSaving] = useState(false)
+  useEffect(() => { setFree(!!client?.free_of_charge) }, [client?.free_of_charge])
+  async function toggleFree() {
+    setFreeSaving(true)
+    const { error } = await supabase.from('clients').update({ free_of_charge: !free }).eq('id', clientId)
+    if (!error) setFree(!free)
+    setFreeSaving(false)
+  }
   const [months, setMonths] = useState('1')
   const [periodStart, setPeriodStart] = useState('')
   const { payments, balance, loading, addPayment, deletePayment } = usePayments(clientId)
@@ -198,7 +208,26 @@ export default function PaymentsTab({ clientId, client = null }) {
         </div>
       )}
 
-      {!coaching && <>
+      {!coaching && (
+        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, flexWrap: 'wrap', marginBottom: 16 }}>
+          <div style={{ fontSize: 13, color: 'var(--text-secondary)' }}>
+            {free ? 'Клиент занимается без оплаты: тренировки не считаются в долг.' : 'Тренировки оплачиваются пакетами.'}
+          </div>
+          <button className={free ? 'btn btn-primary btn-sm' : 'btn btn-secondary btn-sm'} disabled={freeSaving} onClick={toggleFree}>
+            {free ? '✓ Без оплаты' : 'Без оплаты'}
+          </button>
+        </div>
+      )}
+
+      {!coaching && free && (
+        <div className="stat-card" style={{ marginBottom: 24 }}>
+          <div className="stat-label">Проведено тренировок</div>
+          <div className="stat-value">{balance.total_used}</div>
+          <div style={{ fontSize: 12, color: 'var(--text-muted)', marginTop: 4 }}>без оплаты — долг и остаток не считаются</div>
+        </div>
+      )}
+
+      {!coaching && !free && <>
       {/* ── БАЛАНС ТРЕНИРОВОК ─────────────────────────────────── */}
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 16, marginBottom: 24 }}>
         <div className="stat-card">

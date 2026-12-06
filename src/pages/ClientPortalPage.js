@@ -62,14 +62,15 @@ export default function ClientPortalPage({ tab = 'plan' }) {
   const totalPurchased = payments.filter(p => p.status === 'paid').reduce((s, p) => s + (p.package_size || 0), 0)
   const completedSessions = sessions.filter(s => s.status === 'completed').length
   const remaining = Math.max(0, totalPurchased - completedSessions)
-  const unpaid = clientData.client_type === 'online_coaching' ? 0 : Math.max(0, completedSessions - totalPurchased)
+  const free = !!clientData.free_of_charge
+  const unpaid = clientData.client_type === 'online_coaching' || free ? 0 : Math.max(0, completedSessions - totalPurchased)
 
   // Следующая тренировка
   const nextSession = sessions.filter(s => s.status === 'planned' && isFuture(new Date(s.scheduled_at)))[0]
 
   // Следующая оплата — когда закончатся тренировки
   const lastPayment = payments.find(p => p.status === 'paid')
-  const needsPayment = remaining <= 2
+  const needsPayment = !free && remaining <= 2
 
   // Статистика объёма по неделям (из подходов)
   const now = new Date()
@@ -89,9 +90,9 @@ export default function ClientPortalPage({ tab = 'plan' }) {
 
       {/* Ключевые показатели */}
       <div className="stat-grid" style={{ marginBottom: 20 }}>
-        <div className="stat-card" style={{ borderLeft: `3px solid ${remaining > 2 ? 'var(--accent)' : 'var(--danger)'}` }}>
+        <div className="stat-card" style={{ borderLeft: `3px solid ${free || remaining > 2 ? 'var(--accent)' : 'var(--danger)'}` }}>
           <div className="stat-label">Осталось тренировок</div>
-          <div className="stat-value" style={{ color: remaining > 2 ? 'var(--accent)' : 'var(--danger)' }}>{remaining}</div>
+          <div className="stat-value" style={{ color: free || remaining > 2 ? 'var(--accent)' : 'var(--danger)' }}>{free ? '∞' : remaining}</div>
           {unpaid > 0
             ? <div style={{ fontSize: 11, color: 'var(--danger)', marginTop: 4 }}>⚠️ Не оплачено: {unpaid}</div>
             : needsPayment && <div style={{ fontSize: 11, color: 'var(--danger)', marginTop: 4 }}>⚠️ Пора оплатить</div>}
