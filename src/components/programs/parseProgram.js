@@ -10,7 +10,8 @@
 //   Отказ                         → следующие подходы — в отказ
 //   Около отказ за 2/3 повтора    → следующие подходы — около отказа
 //   Без разминки                  → заметка к упражнению
-//   35 х 17,11                    → вес × повторы, повторы через запятую = подходы
+//   35 х 17,11  /  35 на 17,11    → один подход на 35 кг, повторы по сериям: 17, 11
+//                                   (попадают в журнал повторов подхода)
 //   12,5х12,15                    → дробный вес через запятую
 //   1-17,9                        → свой вес: номер подхода и повторы
 //   45/55х9/10,10/10              → суперсет: подходы через запятую, «/» делит упражнения
@@ -62,7 +63,7 @@ const KEYWORD = /(разминка|около\s*отказа?|отказ|без\
  */
 function parseWeightReps(text) {
   const entries = []
-  const re = new RegExp(String.raw`(свой\s*вес|${NUM}(?:\s*\/\s*${NUM})*)\s*х`, 'gi')
+  const re = new RegExp(String.raw`(свой\s*вес|${NUM}(?:\s*\/\s*${NUM})*)\s*(?:х|на(?=\s*[\d,]))`, 'gi')
   const matches = [...text.matchAll(re)]
   matches.forEach((m, i) => {
     const repsStart = m.index + m[0].length
@@ -94,7 +95,8 @@ function parseWeightReps(text) {
 
 // «17,5/20 на 10/8» или «20 на 8»
 function parseWarmup(text) {
-  const m = text.match(new RegExp(String.raw`(${NUM}(?:\s*\/\s*${NUM})*)\s*на\s*(\d+(?:\s*\/\s*\d+)*)`, 'i'))
+  // «на» можно не писать: «Разминка 20/25/30   10/8/6»
+  const m = text.match(new RegExp(String.raw`(${NUM}(?:\s*\/\s*${NUM})*)\s*(?:на\s*|х\s*|\s)\s*(\d+(?:\s*\/\s*\d+)*)`, 'i'))
   if (!m) return []
   const weights = m[1].split('/').map(toNum)
   const reps = m[2].split('/').map(toInt)
@@ -134,18 +136,18 @@ export function parseProgram(text) {
 
   const addNote = note => group.forEach(ex => { if (!ex.notes.includes(note)) ex.notes.push(note) })
 
+  // Одна запись «вес х повторы,повторы» = один подход с этим весом;
+  // повторы через запятую — серии, они идут в журнал повторов (actual_reps_log)
   const addSets = (entries, type) => {
     if (!group.length) return
     for (const { weights, rounds } of entries) {
-      for (const round of rounds) {
-        group.forEach((ex, i) => {
-          // Суперсет: i-й вес и i-е повторы. Одиночное упражнение: первый вес.
-          const weight = weights.length > 1 ? (weights[i] ?? null) : weights[0]
-          const reps = group.length > 1 ? (round[i] ?? null) : round[0]
-          if (group.length > 1 && weights.length === 1 && i > 0) return
-          ex.sets.push({ weight, reps, set_type: type })
-        })
-      }
+      group.forEach((ex, i) => {
+        if (group.length > 1 && weights.length === 1 && i > 0) return
+        // Суперсет: i-й вес и i-е повторы в каждой серии. Одиночное упражнение: первый вес.
+        const weight = weights.length > 1 ? (weights[i] ?? null) : weights[0]
+        const log = rounds.map(r => (group.length > 1 ? r[i] : r[0])).filter(n => n != null)
+        ex.sets.push({ weight, reps: null, reps_log: log, set_type: type })
+      })
     }
   }
 
@@ -154,7 +156,7 @@ export function parseProgram(text) {
     const kw = (keyword || '').toLowerCase()
     if (kw.startsWith('разминка')) {
       parseWarmup(body).forEach(s => group.forEach((ex, i) => {
-        if (i === 0 || group.length === 1) ex.sets.push({ ...s, set_type: 'warmup' })
+        if (i === 0 || group.length === 1) ex.sets.push({ ...s, reps_log: s.reps != null ? [s.reps] : [], set_type: 'warmup' })
       }))
       return
     }
@@ -205,18 +207,18 @@ export function parseProgram(text) {
       continue
     }
 
-    let body = line.replace(/^[•*·\-–]\s*/, '')
+    // «х65 на 11,10» — лишний «х» перед весом
+    let body = line.replace(/^[•*·\-–]\s*/, '').replace(/^х\s*(?=\d)/i, '')
 
     // ── Свой вес с номером серии: «1-17,9» ──────────────────
     const bw = body.match(/^\d+\s*[-–]\s*(\d+(?:\s*,\s*\d+)*)$/)
     if (bw && group.length) {
-      bw[1].split(',').map(toInt).forEach(r =>
-        group[0].sets.push({ weight: null, reps: r, set_type: mode }))
+      group[0].sets.push({ weight: null, reps: null, reps_log: bw[1].split(',').map(toInt).filter(n => n != null), set_type: mode })
       continue
     }
 
     // ── Название упражнения (с данными в той же строке или без) ──
-    const firstData = body.search(new RegExp(String.raw`разминка|около\s*отказ|отказ|без\s+разминки|свой\s*вес|${NUM}(?:\s*\/\s*${NUM})*\s*х`, 'i'))
+    const firstData = body.search(new RegExp(String.raw`разминка|около\s*отказ|отказ|без\s+разминки|свой\s*вес|${NUM}(?:\s*\/\s*${NUM})*\s*(?:х|на\s*[\d,])`, 'i'))
     const hasMarker = /^[•*·\-–]/.test(line)
     if (firstData !== 0 && (hasMarker || !/\d/.test(body) || firstData > 0)) {
       const colon = body.indexOf(':')

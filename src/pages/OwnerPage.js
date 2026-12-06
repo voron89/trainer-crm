@@ -394,7 +394,7 @@ function ArchiveClient({ client, rows, onClose }) {
                 <div style={{ fontSize: 13, color: 'var(--accent)' }}>{w.name}</div>
                 {w.exercises.map((e, ei) => (
                   <div key={ei} style={{ fontSize: 12, color: 'var(--text-secondary)', paddingLeft: 10 }}>
-                    • {e.name}: {e.sets.map(s => `${s.planned_weight ?? 'св'}×${s.planned_reps ?? '—'}`).join(', ')}
+                    • {e.name}: {e.sets.map(s => `${s.planned_weight ?? 'св'}×${(s.actual_reps_log || []).join(',') || s.planned_reps || '—'}`).join(', ')}
                   </div>
                 ))}
               </div>

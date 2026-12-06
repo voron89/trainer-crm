@@ -47,7 +47,7 @@ function WorkoutPreview({ workout, index }) {
                     <span key={si} style={{ fontSize: 12, padding: '3px 10px', borderRadius: 6, background: 'var(--bg-input)', display: 'flex', alignItems: 'center', gap: 6 }}>
                       <SetBadge type={s.set_type} />
                       <span style={{ color: 'var(--accent)', fontWeight: 600 }}>{s.weight ? `${s.weight} кг` : 'Свой вес'}</span>
-                      <span style={{ color: 'var(--text-secondary)' }}>× {s.reps ?? '—'}</span>
+                      <span style={{ color: 'var(--text-secondary)' }}>× {s.reps_log?.length ? s.reps_log.join(', ') : (s.reps ?? '—')}</span>
                     </span>
                   ))}
                 </div>
@@ -133,11 +133,11 @@ export default function TextImport({ clientId, programId, onClose, onDone }) {
               exercise_id: e.id,
               set_type: s.set_type,
               planned_weight: s.weight,
-              planned_reps: s.reps,
+              planned_reps: s.reps ?? null,
               set_number: countByType[s.set_type],
               order_index: si,
               is_active: true,
-              actual_reps_log: [],
+              actual_reps_log: s.reps_log ?? (s.reps != null ? [s.reps] : []),
             })
             done++
             setProgress({ current: done, total, label: `${workout.name} → ${ex.name}` })
