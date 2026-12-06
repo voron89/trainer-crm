@@ -2,9 +2,10 @@
 import { NavLink, useNavigate } from 'react-router-dom'
 import { useAuth } from '../../hooks/useAuth'
 import { useState, useEffect } from 'react'
+import { supabase } from '../../lib/supabase'
 import {
   LayoutDashboard, Users, Calendar,
-  CreditCard, BarChart2, LogOut, Dumbbell, Bell, MessageCircle, Send, Settings, Network
+  CreditCard, BarChart2, LogOut, Dumbbell, Bell, MessageCircle, Send, Settings, Network, ClipboardList
 } from 'lucide-react'
 
 const trainerNav = [
@@ -34,6 +35,27 @@ const trainerMobileNav = [
   { to: '/payments', label: 'Оплаты', icon: CreditCard },
 ]
 
+// Онлайн-ведение: расписания нет, вместо него — отчёты
+const coachingNav = [
+  { to: '/my-workouts', label: 'Тренировки', icon: Dumbbell },
+  { to: '/my-reports', label: 'Отчёты', icon: ClipboardList },
+  { to: '/my-stats', label: 'Прогресс', icon: BarChart2 },
+  { to: '/my-payments', label: 'Оплаты', icon: CreditCard },
+]
+
+// Тип клиента для меню (один запрос на сессию)
+let clientTypeCache = null
+function useClientType(profile) {
+  const [type, setType] = useState(clientTypeCache)
+  useEffect(() => {
+    if (!profile || profile.role !== 'client' || clientTypeCache) return
+    supabase.from('clients').select('client_type').eq('profile_id', profile.id)
+      .order('created_at', { ascending: false }).limit(1)
+      .then(({ data }) => { clientTypeCache = data?.[0]?.client_type || 'gym'; setType(clientTypeCache) })
+  }, [profile])
+  return type
+}
+
 const settingsItem = { to: '/settings', label: 'Профиль', icon: Settings }
 // Владельцу сети — отдельный раздел со всеми тренерами
 const ownerItem = { to: '/owner', label: 'Сеть', icon: Network }
@@ -55,8 +77,10 @@ export default function Sidebar() {
   const isMobile = width <= 768
   const isTrainer = profile?.role === 'trainer'
   const isOwner = !!profile?.is_owner
-  const navItems = isTrainer ? (isOwner ? [...trainerNav, ownerItem] : trainerNav) : clientNav
-  const mobileItems = (isTrainer ? (isOwner ? [...trainerMobileNav, ownerItem] : trainerMobileNav) : clientNav).concat(settingsItem)
+  const clientType = useClientType(profile)
+  const myNav = clientType === 'online_coaching' ? coachingNav : clientNav
+  const navItems = isTrainer ? (isOwner ? [...trainerNav, ownerItem] : trainerNav) : myNav
+  const mobileItems = (isTrainer ? (isOwner ? [...trainerMobileNav, ownerItem] : trainerMobileNav) : myNav).concat(settingsItem)
 
   async function handleSignOut() {
     await signOut()

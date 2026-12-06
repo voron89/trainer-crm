@@ -16,6 +16,7 @@ import StatsPage from './pages/StatsPage'
 import ClientRequestsPage from './pages/ClientRequestsPage'
 import ClientRegisterPage from './pages/ClientRegisterPage'
 import ClientPortalPage from './pages/ClientPortalPage'
+import ClientReportsPage from './pages/ClientReportsPage'
 import NotificationsPage from './pages/NotificationsPage'
 import BulkCreatePage from './pages/BulkCreatePage'
 import SettingsPage from './pages/SettingsPage'
@@ -142,6 +143,11 @@ function Shell() {
         <Route path="/my-stats" element={
           <PrivateRoute allowRoles={['client']}>
             <AppLayout><ClientPortalPage tab="stats" /></AppLayout>
+          </PrivateRoute>
+        } />
+        <Route path="/my-reports" element={
+          <PrivateRoute allowRoles={['client']}>
+            <AppLayout><ClientReportsPage /></AppLayout>
           </PrivateRoute>
         } />
         <Route path="/my-payments" element={

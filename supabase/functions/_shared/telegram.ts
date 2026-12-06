@@ -49,6 +49,17 @@ export async function webhookSecret() {
 
 export const botConfigured = () => !!TOKEN
 
+/** Скачать файл, присланный боту (фото отчёта). Токен не покидает этот модуль. */
+export async function downloadTgFile(fileId: string) {
+  const f = await tg('getFile', { file_id: fileId })
+  const path = f?.result?.file_path
+  if (!path) return null
+  const res = await fetch(`https://api.telegram.org/file/bot${TOKEN}/${path}`)
+  if (!res.ok) return null
+  const ext = (path.split('.').pop() || 'jpg').toLowerCase()
+  return { bytes: new Uint8Array(await res.arrayBuffer()), ext: ['jpg', 'jpeg', 'png', 'webp'].includes(ext) ? ext : 'jpg' }
+}
+
 export const send = (chatId: string | number, text: string, extra: Record<string, unknown> = {}) =>
   tg('sendMessage', { chat_id: chatId, text, parse_mode: 'HTML', ...extra })
 
@@ -174,4 +185,74 @@ export function reminderKeyboard(scheduleId: string) {
       { text: '❌ Отменить', callback_data: `r:${scheduleId}:cancelled` },
     ]],
   }
+}
+
+// ── Отчёты клиентов (миграция 11) ────────────────────────────
+
+export const CRM_URL = (Deno.env.get('CRM_PUBLIC_URL') ?? 'https://voronovskiy-lab-crm.vercel.app').replace(/\/+$/, '')
+
+export const REPORT_KIND: Record<string, { label: string; emoji: string }> = {
+  nutrition: { label: 'отчёт по питанию', emoji: '🍽' },
+  workout: { label: 'отчёт по тренировке', emoji: '🏋️' },
+}
+
+const fmtDay = (ymd: string) => {
+  const [y, m, d] = ymd.split('-').map(Number)
+  return new Date(Date.UTC(y, m - 1, d, 12)).toLocaleDateString('ru-RU', { timeZone: TZ, day: 'numeric', month: 'long' })
+}
+
+/** Сколько дней и упражнений в тексте отчёта о тренировке (для подписи) */
+export function workoutStats(text: string) {
+  const lines = String(text ?? '').split(/\n/)
+  const days = lines.filter(l => /день\s*\d/i.test(l)).length
+  const exercises = lines.filter(l => /📌/.test(l)).length
+  return { days, exercises }
+}
+
+/**
+ * Уведомить тренера о новом отчёте. Отметка trainer_notified_at ставится
+ * до отправки — повторный вызов (бот + плановый запуск) не продублирует.
+ * renotifyAfterMin: для фото, дописанных к уже известному отчёту, —
+ * напомнить не чаще раза в N минут.
+ */
+export async function notifyTrainerReport(reportId: string, opts: { renotifyAfterMin?: number } = {}) {
+  let q = admin.from('client_reports').update({ trainer_notified_at: new Date().toISOString() }).eq('id', reportId)
+  q = opts.renotifyAfterMin
+    ? q.or(`trainer_notified_at.is.null,trainer_notified_at.lt.${new Date(Date.now() - opts.renotifyAfterMin * 60000).toISOString()}`)
+    : q.is('trainer_notified_at', null)
+  const { data } = await q.select('id, kind, photos, text, report_date, trainer_id, client_id, clients(full_name, status)') as { data: any[] | null }
+  const r = data?.[0]
+  if (!r || r.clients?.status !== 'active') return false
+
+  const { data: t } = await admin.from('profiles').select('telegram_chat_id, notify_telegram').eq('id', r.trainer_id).single()
+  if (!t?.telegram_chat_id || t.notify_telegram === false) return false
+
+  const k = REPORT_KIND[r.kind] ?? REPORT_KIND.workout
+  let detail = ''
+  if (r.kind === 'nutrition') detail = `${r.photos?.length ?? 0} фото`
+  else {
+    const s = workoutStats(r.text)
+    detail = [s.days > 1 ? `${s.days} дн.` : '', s.exercises ? `${s.exercises} упражн.` : ''].filter(Boolean).join(', ')
+  }
+  const res = await send(t.telegram_chat_id,
+    `${k.emoji} <b>${esc(r.clients?.full_name)}</b> — ${k.label} за ${fmtDay(r.report_date)}` +
+    (detail ? ` (${detail})` : '') + `\n${CRM_URL}/clients/${r.client_id}?tab=reports`,
+    { disable_web_page_preview: true })
+  return !!res?.ok
+}
+
+/** Комментарий тренера — клиенту в бот */
+export async function deliverReportComment(reportId: string) {
+  const { data } = await admin.from('client_reports')
+    .update({ comment_sent_at: new Date().toISOString() })
+    .eq('id', reportId).is('comment_sent_at', null).not('comment_at', 'is', null)
+    .select('kind, report_date, trainer_comment, clients(telegram_chat_id)') as { data: any[] | null }
+  const r = data?.[0]
+  const chat = r?.clients?.telegram_chat_id
+  if (!r || !chat || !r.trainer_comment) return false
+  const k = REPORT_KIND[r.kind] ?? REPORT_KIND.workout
+  const res = await send(chat,
+    `💬 <b>Тренер ответил</b> на ${k.label} за ${fmtDay(r.report_date)}:\n\n${esc(r.trainer_comment)}`)
+  if (res?.error_code === 403) await admin.from('clients').update({ telegram_chat_id: null }).eq('telegram_chat_id', chat)
+  return !!res?.ok
 }

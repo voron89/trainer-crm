@@ -52,6 +52,17 @@ async function webhookSecret() {
 
 const botConfigured = () => !!TOKEN
 
+/** Скачать файл, присланный боту (фото отчёта). Токен не покидает этот модуль. */
+async function downloadTgFile(fileId: string) {
+  const f = await tg('getFile', { file_id: fileId })
+  const path = f?.result?.file_path
+  if (!path) return null
+  const res = await fetch(`https://api.telegram.org/file/bot${TOKEN}/${path}`)
+  if (!res.ok) return null
+  const ext = (path.split('.').pop() || 'jpg').toLowerCase()
+  return { bytes: new Uint8Array(await res.arrayBuffer()), ext: ['jpg', 'jpeg', 'png', 'webp'].includes(ext) ? ext : 'jpg' }
+}
+
 const send = (chatId: string | number, text: string, extra: Record<string, unknown> = {}) =>
   tg('sendMessage', { chat_id: chatId, text, parse_mode: 'HTML', ...extra })
 
@@ -179,6 +190,76 @@ function reminderKeyboard(scheduleId: string) {
   }
 }
 
+// ── Отчёты клиентов (миграция 11) ────────────────────────────
+
+const CRM_URL = (Deno.env.get('CRM_PUBLIC_URL') ?? 'https://voronovskiy-lab-crm.vercel.app').replace(/\/+$/, '')
+
+const REPORT_KIND: Record<string, { label: string; emoji: string }> = {
+  nutrition: { label: 'отчёт по питанию', emoji: '🍽' },
+  workout: { label: 'отчёт по тренировке', emoji: '🏋️' },
+}
+
+const fmtDay = (ymd: string) => {
+  const [y, m, d] = ymd.split('-').map(Number)
+  return new Date(Date.UTC(y, m - 1, d, 12)).toLocaleDateString('ru-RU', { timeZone: TZ, day: 'numeric', month: 'long' })
+}
+
+/** Сколько дней и упражнений в тексте отчёта о тренировке (для подписи) */
+function workoutStats(text: string) {
+  const lines = String(text ?? '').split(/\n/)
+  const days = lines.filter(l => /день\s*\d/i.test(l)).length
+  const exercises = lines.filter(l => /📌/.test(l)).length
+  return { days, exercises }
+}
+
+/**
+ * Уведомить тренера о новом отчёте. Отметка trainer_notified_at ставится
+ * до отправки — повторный вызов (бот + плановый запуск) не продублирует.
+ * renotifyAfterMin: для фото, дописанных к уже известному отчёту, —
+ * напомнить не чаще раза в N минут.
+ */
+async function notifyTrainerReport(reportId: string, opts: { renotifyAfterMin?: number } = {}) {
+  let q = admin.from('client_reports').update({ trainer_notified_at: new Date().toISOString() }).eq('id', reportId)
+  q = opts.renotifyAfterMin
+    ? q.or(`trainer_notified_at.is.null,trainer_notified_at.lt.${new Date(Date.now() - opts.renotifyAfterMin * 60000).toISOString()}`)
+    : q.is('trainer_notified_at', null)
+  const { data } = await q.select('id, kind, photos, text, report_date, trainer_id, client_id, clients(full_name, status)') as { data: any[] | null }
+  const r = data?.[0]
+  if (!r || r.clients?.status !== 'active') return false
+
+  const { data: t } = await admin.from('profiles').select('telegram_chat_id, notify_telegram').eq('id', r.trainer_id).single()
+  if (!t?.telegram_chat_id || t.notify_telegram === false) return false
+
+  const k = REPORT_KIND[r.kind] ?? REPORT_KIND.workout
+  let detail = ''
+  if (r.kind === 'nutrition') detail = `${r.photos?.length ?? 0} фото`
+  else {
+    const s = workoutStats(r.text)
+    detail = [s.days > 1 ? `${s.days} дн.` : '', s.exercises ? `${s.exercises} упражн.` : ''].filter(Boolean).join(', ')
+  }
+  const res = await send(t.telegram_chat_id,
+    `${k.emoji} <b>${esc(r.clients?.full_name)}</b> — ${k.label} за ${fmtDay(r.report_date)}` +
+    (detail ? ` (${detail})` : '') + `\n${CRM_URL}/clients/${r.client_id}?tab=reports`,
+    { disable_web_page_preview: true })
+  return !!res?.ok
+}
+
+/** Комментарий тренера — клиенту в бот */
+async function deliverReportComment(reportId: string) {
+  const { data } = await admin.from('client_reports')
+    .update({ comment_sent_at: new Date().toISOString() })
+    .eq('id', reportId).is('comment_sent_at', null).not('comment_at', 'is', null)
+    .select('kind, report_date, trainer_comment, clients(telegram_chat_id)') as { data: any[] | null }
+  const r = data?.[0]
+  const chat = r?.clients?.telegram_chat_id
+  if (!r || !chat || !r.trainer_comment) return false
+  const k = REPORT_KIND[r.kind] ?? REPORT_KIND.workout
+  const res = await send(chat,
+    `💬 <b>Тренер ответил</b> на ${k.label} за ${fmtDay(r.report_date)}:\n\n${esc(r.trainer_comment)}`)
+  if (res?.error_code === 403) await admin.from('clients').update({ telegram_chat_id: null }).eq('telegram_chat_id', chat)
+  return !!res?.ok
+}
+
 // ════════════════════════════════════════════════════════════
 
 // supabase/functions/tg-cron/index.ts
@@ -187,6 +268,10 @@ function reminderKeyboard(scheduleId: string) {
 //
 //   ?job=reminders — каждые 10 мин: напоминание клиенту за 2 часа с кнопками
 //   ?job=morning   — каждый час: в 8:00 по Киеву тренер получает план на день
+//   ?job=reports   — отчёты клиентов: уведомить тренера о новых, отправить клиенту
+//                    комментарий тренера, в 19:00 — напомнить тем, кто давно не
+//                    присылал отчёт. Запускается вместе с reminders и из CRM сразу
+//                    после отправки отчёта/комментария.
 //
 //   ?job=setup     — один раз после деплоя: вебхук и меню команд бота
 //
@@ -199,6 +284,7 @@ function reminderKeyboard(scheduleId: string) {
 
 const REMIND_BEFORE_MIN = Number(Deno.env.get('TG_REMIND_BEFORE_MIN') ?? 120)
 const MORNING_HOUR = Number(Deno.env.get('TG_MORNING_HOUR') ?? 8)
+const REPORT_REMIND_HOUR = Number(Deno.env.get('TG_REPORT_REMIND_HOUR') ?? 19)
 
 const json = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } })
@@ -292,6 +378,48 @@ async function runMorning() {
   return { sent }
 }
 
+// ── Отчёты клиентов ──────────────────────────────────────────
+
+async function runReports() {
+  // Новые отчёты за последние 3 дня, о которых тренер ещё не знает
+  const since = new Date(Date.now() - 3 * 86400_000).toISOString()
+  const { data: fresh } = await admin.from('client_reports').select('id')
+    .is('trainer_notified_at', null).gte('created_at', since).order('created_at').limit(50)
+  let notified = 0
+  for (const r of fresh ?? []) if (await notifyTrainerReport(r.id)) notified++
+
+  // Комментарии тренера — клиентам
+  const { data: comments } = await admin.from('client_reports').select('id')
+    .not('comment_at', 'is', null).is('comment_sent_at', null).order('comment_at').limit(50)
+  let commented = 0
+  for (const r of comments ?? []) if (await deliverReportComment(r.id)) commented++
+
+  // Напоминание тем, кто давно не присылал отчёт — раз в день, в 19:00 по Киеву
+  let reminded = 0
+  if (kyivHour() === REPORT_REMIND_HOUR) {
+    const { data: due } = await admin.rpc('clients_due_report_reminder')
+    for (const c of (due ?? []) as any[]) {
+      const cutoff = new Date(Date.now() - (c.days * 24 - 2) * 3600_000).toISOString()
+      const { data: claimed } = await admin.from('clients')
+        .update({ report_reminded_at: new Date().toISOString() })
+        .eq('id', c.id)
+        .or(`report_reminded_at.is.null,report_reminded_at.lt.${cutoff}`)
+        .select('id')
+      if (!claimed?.length) continue
+      const first = String(c.full_name ?? '').split(' ')[0]
+      const res = await send(c.telegram_chat_id,
+        `📝 ${esc(first)}, жду отчёт!\n\nПришли сюда:\n🍽 фото питания (FatSecret или тарелка)\n` +
+        `🏋️ тренировку текстом, как обычно: 📌упражнение, «вес х повторы»\n\n` +
+        `Или через кабинет: ${CRM_URL}/my-reports`, { disable_web_page_preview: true })
+      if (res?.ok) reminded++
+      else if (res?.error_code === 403) {
+        await admin.from('clients').update({ telegram_chat_id: null }).eq('id', c.id)
+      }
+    }
+  }
+  return { notified, commented, reminded }
+}
+
 // ── Регистрация вебхука и меню команд ────────────────────────
 // Один раз после деплоя: ?job=setup. Токен бота не покидает Supabase.
 
@@ -321,7 +449,8 @@ Deno.serve(async req => {
   const job = url.searchParams.get('job')
 
   try {
-    if (job === 'reminders') return json(await runReminders())
+    if (job === 'reminders') return json({ ...(await runReminders()), reports: await runReports() })
+    if (job === 'reports') return json(await runReports())
     if (job === 'morning') return json(await runMorning())
     if (job === 'setup') return json(await runSetup())
     return json({ error: 'unknown job' }, 400)

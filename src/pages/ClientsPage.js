@@ -1,5 +1,6 @@
 // src/pages/ClientsPage.js
-import { useState } from 'react'
+import { useState, useEffect } from 'react'
+import { supabase } from '../lib/supabase'
 import { useNavigate } from 'react-router-dom'
 import { useClients } from '../hooks/useClients'
 import { Plus, Search, Filter, ChevronRight, Phone, MessageCircle } from 'lucide-react'
@@ -16,6 +17,17 @@ export default function ClientsPage() {
   const [filterStatus, setFilterStatus] = useState('all')
   const [filterType, setFilterType] = useState('all')
   const [showModal, setShowModal] = useState(false)
+  const [unseen, setUnseen] = useState({})
+
+  // Непросмотренные отчёты клиентов на онлайн-ведении
+  useEffect(() => {
+    supabase.from('client_reports').select('client_id').is('seen_at', null)
+      .then(({ data }) => {
+        const m = {}
+        for (const r of data || []) m[r.client_id] = (m[r.client_id] || 0) + 1
+        setUnseen(m)
+      })
+  }, [])
 
   const filtered = clients.filter(c => {
     const matchSearch = c.full_name.toLowerCase().includes(search.toLowerCase()) ||
@@ -113,6 +125,11 @@ export default function ClientsPage() {
                   </div>
                   <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 8, flexWrap: 'wrap' }}>
                     <ClientTypeBadge type={client.client_type} />
+                    {unseen[client.id] > 0 && (
+                      <span style={{ fontSize: 11, fontWeight: 700, background: 'var(--accent)', color: 'white', borderRadius: 10, padding: '1px 8px' }}>
+                        📝 новых отчётов: {unseen[client.id]}
+                      </span>
+                    )}
                     {client.goal && (
                       <span style={{ fontSize: 12, color: 'var(--accent)' }}>{GOAL_LABELS[client.goal]}</span>
                     )}

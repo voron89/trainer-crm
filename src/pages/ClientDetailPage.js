@@ -1,6 +1,7 @@
 // src/pages/ClientDetailPage.js
-import { useState } from 'react'
-import { useParams, useNavigate } from 'react-router-dom'
+import { useState, useEffect, useCallback } from 'react'
+import { useParams, useNavigate, useSearchParams } from 'react-router-dom'
+import { supabase } from '../lib/supabase'
 import { useClients } from '../hooks/useClients'
 import { usePayments } from '../hooks/usePayments'
 import { usePrograms } from '../hooks/usePrograms'
@@ -16,8 +17,10 @@ import ProgramsTab from '../components/programs/ProgramsTab'
 import StatsTab from '../components/stats/StatsTab'
 import ScheduleTab from '../components/schedule/ScheduleTab'
 import TelegramLinkButton from '../components/clients/TelegramLinkButton'
+import ReportList from '../components/reports/ReportList'
 
 const TABS = [
+  { id: 'reports', label: 'Отчёты', coachingOnly: true },
   { id: 'programs', label: 'Программы' },
   { id: 'schedule', label: 'Расписание' },
   { id: 'payments', label: 'Оплаты' },
@@ -31,10 +34,27 @@ export default function ClientDetailPage() {
   const navigate = useNavigate()
   const { clients, updateClient, deleteClient, loading } = useClients()
   const { balance } = usePayments(id)
-  const [activeTab, setActiveTab] = useState('programs')
+  const [params] = useSearchParams()
+  const [activeTab, setActiveTab] = useState(params.get('tab') || null)
+  const [unseen, setUnseen] = useState(0)
   const [showEdit, setShowEdit] = useState(false)
 
   const client = clients.find(c => c.id === id)
+  const coaching = client?.client_type === 'online_coaching'
+
+  // Онлайн-ведение открывается на отчётах, остальные — на программах
+  useEffect(() => {
+    if (client && !activeTab) setActiveTab(coaching ? 'reports' : 'programs')
+  }, [client, coaching, activeTab])
+
+  // Счётчик непросмотренных отчётов на вкладке
+  useEffect(() => {
+    if (!coaching) return
+    supabase.from('client_reports').select('id', { count: 'exact', head: true })
+      .eq('client_id', id).is('seen_at', null)
+      .then(({ count }) => setUnseen(count || 0))
+  }, [id, coaching])
+  const onUnseen = useCallback(n => setUnseen(n), [])
 
   if (loading) return <div className="loading-spinner"><div className="spinner" /></div>
   if (!client) return (
@@ -141,13 +161,17 @@ export default function ClientDetailPage() {
 
       {/* Tabs */}
       <div className="tabs">
-        {TABS.filter(t => !(t.id === 'schedule' && client.client_type === 'online_coaching')).map(t => (
+        {TABS.filter(t => !(t.id === 'schedule' && coaching) && !(t.coachingOnly && !coaching)).map(t => (
           <button key={t.id} className={`tab-btn ${activeTab === t.id ? 'active' : ''}`} onClick={() => setActiveTab(t.id)}>
             {t.label}
+            {t.id === 'reports' && unseen > 0 && (
+              <span style={{ marginLeft: 6, fontSize: 11, fontWeight: 700, background: 'var(--accent)', color: 'white', borderRadius: 10, padding: '1px 7px' }}>{unseen}</span>
+            )}
           </button>
         ))}
       </div>
 
+      {activeTab === 'reports' && coaching && <ReportList clientId={id} mode="trainer" client={client} onUnseenChange={onUnseen} />}
       {activeTab === 'programs' && <ProgramsTab clientId={id} />}
       {activeTab === 'schedule' && <ScheduleTab clientId={id} />}
       {activeTab === 'payments' && <PaymentsTab clientId={id} client={client} />}

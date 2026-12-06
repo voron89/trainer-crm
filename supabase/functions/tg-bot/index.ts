@@ -7,13 +7,15 @@
 //   /today, /tomorrow — тренеру: тренировки с отметками подтверждений
 //   /next           — клиенту: ближайшая тренировка
 //   кнопки «Буду / Перенести / Отменить» под напоминанием
+//   онлайн-ведение: фото → отчёт по питанию за сегодня, текст тренировки
+//     (📌 упражнения, «вес х повторы») → отчёт по тренировке; оба видны в CRM
 //   любой другой текст клиента пересылается тренеру
 //
 // Деплой без проверки JWT — Telegram его не передаёт, вместо этого
 // проверяется секрет вебхука (выводится из токена бота, см. _shared):
 //   supabase functions deploy tg-bot --no-verify-jwt
 
-import { admin, tg, send, esc, fmtTime, fmtDate, buildDayDigest, webhookSecret, botConfigured } from '../_shared/telegram.ts'
+import { admin, tg, send, esc, fmtTime, fmtDate, buildDayDigest, webhookSecret, botConfigured, notifyTrainerReport, workoutStats, downloadTgFile, TZ, CRM_URL } from '../_shared/telegram.ts'
 
 const RESPONSE_TEXT: Record<string, { client: string; trainer: string }> = {
   confirmed: { client: '✅ Отлично, жду тебя!', trainer: '✅ подтвердил(а)' },
@@ -40,7 +42,7 @@ async function findClient(chatId: string) {
   // Один человек теоретически может быть клиентом двух тренеров — берём последнюю привязку
   const { data } = await admin
     .from('clients')
-    .select('id, full_name, trainer_id')
+    .select('id, full_name, trainer_id, client_type')
     .eq('telegram_chat_id', chatId)
     .order('updated_at', { ascending: false })
     .limit(1)
@@ -64,15 +66,24 @@ async function handleStart(chatId: string, payload: string) {
       .from('clients')
       .update({ telegram_chat_id: chatId })
       .eq('tg_link_code', payload.slice(2))
-      .select('full_name, trainer_id')
+      .select('full_name, trainer_id, client_type')
       .maybeSingle()
 
     if (!client) return send(chatId, 'Ссылка недействительна. Попроси у тренера новую.')
 
-    await send(chatId,
-      `👋 Привет, ${esc(client.full_name)}!\n\n` +
-      `Теперь я буду напоминать о тренировках за 2 часа — просто нажми кнопку, ` +
-      `придёшь или нет.\n\n/next — ближайшая тренировка\nМожешь писать сюда — сообщения уйдут тренеру.`)
+    if (client.client_type === 'online_coaching') {
+      await send(chatId,
+        `👋 Привет, ${esc(client.full_name)}!\n\n` +
+        `Сюда можно присылать отчёты — они сразу попадут тренеру:\n` +
+        `🍽 фото питания (FatSecret или тарелка)\n` +
+        `🏋️ тренировку текстом, как обычно: 📌упражнение, «вес х повторы»\n\n` +
+        `Любое другое сообщение тоже уйдёт тренеру.`)
+    } else {
+      await send(chatId,
+        `👋 Привет, ${esc(client.full_name)}!\n\n` +
+        `Теперь я буду напоминать о тренировках за 2 часа — просто нажми кнопку, ` +
+        `придёшь или нет.\n\n/next — ближайшая тренировка\nМожешь писать сюда — сообщения уйдут тренеру.`)
+    }
 
     const tChat = await trainerChat(client.trainer_id)
     if (tChat) await send(tChat, `🔗 ${esc(client.full_name)} подключился к боту`)
@@ -154,6 +165,58 @@ async function handleCallback(cb: any) {
   }
 }
 
+// ── Отчёты клиентов на онлайн-ведении ─────────────────────────
+
+const MIME: Record<string, string> = { jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png', webp: 'image/webp' }
+
+// Похоже ли на отчёт о тренировке: строки «вес х повторы» / «вес на повторы»
+function looksLikeWorkout(text: string) {
+  const setLine = /^(?:(?:отказ|около\s*отказа?)\s*)?(?:[хxХX×]\s*)?\d+(?:[.,]\d+)?\s*(?:кг\s*)?(?:[хxХX×]|на)\s*,?\s*\d/i
+  const n = text.split(/\n/).filter(l => setLine.test(l.replace(/[\u{1F000}-\u{1FFFF}\u{2600}-\u{27BF}\u{FE0F}\u{200D}]/gu, '').trim())).length
+  return (/📌/.test(text) && n >= 1) || n >= 3
+}
+
+async function saveNutritionPhoto(chatId: string, client: any, msg: any) {
+  // Самый крупный вариант не больше 1600 px — хватает, чтобы читать скриншоты FatSecret
+  const sizes = [...(msg.photo ?? [])].sort((a: any, b: any) => a.width * a.height - b.width * b.height)
+  const pick = msg.photo
+    ? (sizes.filter((p: any) => Math.max(p.width, p.height) <= 1600).pop() ?? sizes[sizes.length - 1])
+    : msg.document
+  const file = pick && await downloadTgFile(pick.file_id)
+  if (!file) return send(chatId, 'Не получилось сохранить фото, попробуй ещё раз.')
+
+  const today = new Date().toLocaleDateString('en-CA', { timeZone: TZ })
+  const path = `${client.id}/${today}-${crypto.randomUUID()}.${file.ext}`
+  const { error: upErr } = await admin.storage.from('client-reports')
+    .upload(path, file.bytes, { contentType: MIME[file.ext], upsert: false })
+  if (upErr) { console.error('report upload:', upErr); return send(chatId, 'Не получилось сохранить фото, попробуй ещё раз.') }
+
+  const { data: res, error } = await admin.rpc('add_nutrition_photos', {
+    p_client: client.id, p_paths: [path], p_text: msg.caption ?? null, p_source: 'bot',
+  })
+  if (error || !res) { console.error('add_nutrition_photos:', error); return send(chatId, 'Не получилось сохранить фото, попробуй ещё раз.') }
+
+  if (res.created) {
+    await notifyTrainerReport(res.id)
+    return send(chatId, '🍽 Сохранил в отчёт по питанию за сегодня. Досылай фото — добавлю туда же.')
+  }
+  // Дописали фото: тренеру — не чаще раза в 30 минут; клиенту на альбом отвечаем один раз
+  await notifyTrainerReport(res.id, { renotifyAfterMin: 30 })
+  if (!msg.media_group_id) return send(chatId, `🍽 Добавил к отчёту за сегодня (фото: ${res.photos}).`)
+}
+
+async function saveWorkoutReport(chatId: string, client: any, text: string) {
+  const { data, error } = await admin.from('client_reports')
+    .insert({ client_id: client.id, trainer_id: client.trainer_id, kind: 'workout', text, source: 'bot' })
+    .select('id').single()
+  if (error || !data) { console.error('workout report:', error); return send(chatId, 'Не получилось сохранить отчёт, попробуй ещё раз.') }
+  await notifyTrainerReport(data.id)
+  const s = workoutStats(text)
+  const what = [s.days > 1 ? `${s.days} дн.` : '', s.exercises ? `${s.exercises} упражн.` : ''].filter(Boolean).join(', ')
+  return send(chatId, `🏋️ Отчёт по тренировке сохранён${what ? ` (${what})` : ''} и отправлен тренеру.\nВсе отчёты: ${CRM_URL}/my-reports`,
+    { disable_web_page_preview: true })
+}
+
 // ── Обычные сообщения ────────────────────────────────────────
 
 async function handleMessage(msg: any) {
@@ -184,6 +247,13 @@ async function handleMessage(msg: any) {
       return send(chatId, s
         ? `📅 Ближайшая тренировка: <b>${fmtDate(new Date(s.scheduled_at))}, ${fmtTime(s.scheduled_at)}</b> (${s.duration_minutes} мин)`
         : 'Запланированных тренировок пока нет.')
+    }
+
+    // Онлайн-ведение: фото и тексты тренировок — в отчёты
+    if (client.client_type === 'online_coaching') {
+      const isImageDoc = msg.document && /^image\//.test(msg.document.mime_type ?? '')
+      if (msg.photo || isImageDoc) return saveNutritionPhoto(chatId, client, msg)
+      if (text && !text.startsWith('/') && looksLikeWorkout(text)) return saveWorkoutReport(chatId, client, text)
     }
 
     // Всё остальное — тренеру. Фото/голосовые пересылаем как есть.
