@@ -22,6 +22,14 @@ import BulkCreatePage from './pages/BulkCreatePage'
 import SettingsPage from './pages/SettingsPage'
 import PrivacyPage from './pages/PrivacyPage'
 import OwnerPage from './pages/OwnerPage'
+import { LiveCoachingProvider, useCoaching } from './coaching/store'
+import CoachingShell, { MorePage } from './coaching/Shell'
+import HomePage from './coaching/HomePage'
+import TrainingPage, { SessionPage } from './coaching/TrainingPage'
+import NutritionPage from './coaching/NutritionPage'
+import HealthPage from './coaching/HealthPage'
+import ProgressPage from './coaching/ProgressPage'
+import { PaymentsPage as CoachingPayments, ReportsPage as CoachingReports } from './coaching/CoachPages'
 import './styles/global.css'
 
 function PrivateRoute({ children, allowRoles }) {
@@ -41,10 +49,26 @@ function AppLayout({ children }) {
   )
 }
 
+// Клиенты на онлайн-ведении получают новый кабинет (src/coaching),
+// остальные — прежний экран из children
+function ClientScreen({ page, children }) {
+  const { loading, isCoaching, error, reload } = useCoaching()
+  if (loading) return <div className="loading-spinner"><div className="spinner" /></div>
+  if (error) return (
+    <AppLayout><div className="page-container"><div className="empty-state">
+      <p>Кабинет не загрузился. Проверьте интернет.</p>
+      <button className="btn btn-primary" onClick={reload}>Повторить</button>
+    </div></div></AppLayout>
+  )
+  return isCoaching ? <CoachingShell>{page}</CoachingShell> : children
+}
+
+const toPlan = <Navigate to="/my-workouts" replace />
+
 function RootRedirect() {
   const { profile, loading } = useAuth()
   if (loading) return <div className="loading-spinner"><div className="spinner" /></div>
-  if (profile?.role === 'client') return <Navigate to="/my-workouts" replace />
+  if (profile?.role === 'client') return <Navigate to="/my-home" replace />
   return <Navigate to="/dashboard" replace />
 }
 
@@ -130,9 +154,24 @@ function Shell() {
         <Route path="/privacy" element={<PrivacyPage />} />
 
         {/* Client routes */}
+        <Route path="/my-home" element={
+          <PrivateRoute allowRoles={['client']}><ClientScreen page={<HomePage />}>{toPlan}</ClientScreen></PrivateRoute>
+        } />
+        <Route path="/my-session" element={
+          <PrivateRoute allowRoles={['client']}><ClientScreen page={<SessionPage />}>{toPlan}</ClientScreen></PrivateRoute>
+        } />
+        <Route path="/my-nutrition" element={
+          <PrivateRoute allowRoles={['client']}><ClientScreen page={<NutritionPage />}>{toPlan}</ClientScreen></PrivateRoute>
+        } />
+        <Route path="/my-health" element={
+          <PrivateRoute allowRoles={['client']}><ClientScreen page={<HealthPage />}>{toPlan}</ClientScreen></PrivateRoute>
+        } />
+        <Route path="/my-more" element={
+          <PrivateRoute allowRoles={['client']}><ClientScreen page={<MorePage />}>{toPlan}</ClientScreen></PrivateRoute>
+        } />
         <Route path="/my-workouts" element={
           <PrivateRoute allowRoles={['client']}>
-            <AppLayout><ClientPortalPage tab="plan" /></AppLayout>
+            <ClientScreen page={<TrainingPage />}><AppLayout><ClientPortalPage tab="plan" /></AppLayout></ClientScreen>
           </PrivateRoute>
         } />
         <Route path="/my-schedule" element={
@@ -142,24 +181,24 @@ function Shell() {
         } />
         <Route path="/my-stats" element={
           <PrivateRoute allowRoles={['client']}>
-            <AppLayout><ClientPortalPage tab="stats" /></AppLayout>
+            <ClientScreen page={<ProgressPage />}><AppLayout><ClientPortalPage tab="stats" /></AppLayout></ClientScreen>
           </PrivateRoute>
         } />
         <Route path="/my-reports" element={
           <PrivateRoute allowRoles={['client']}>
-            <AppLayout><ClientReportsPage /></AppLayout>
+            <ClientScreen page={<CoachingReports />}><AppLayout><ClientReportsPage /></AppLayout></ClientScreen>
           </PrivateRoute>
         } />
         <Route path="/my-payments" element={
           <PrivateRoute allowRoles={['client']}>
-            <AppLayout><ClientPortalPage tab="payments" /></AppLayout>
+            <ClientScreen page={<CoachingPayments />}><AppLayout><ClientPortalPage tab="payments" /></AppLayout></ClientScreen>
           </PrivateRoute>
         } />
 
         {/* Профиль и удаление аккаунта — доступно обеим ролям */}
         <Route path="/settings" element={
           <PrivateRoute>
-            <AppLayout><SettingsPage /></AppLayout>
+            <ClientScreen page={<SettingsPage />}><AppLayout><SettingsPage /></AppLayout></ClientScreen>
           </PrivateRoute>
         } />
 
@@ -172,9 +211,11 @@ function Shell() {
 export default function App() {
   return (
     <AuthProvider>
-      <BrowserRouter>
-        <Shell />
-      </BrowserRouter>
+      <LiveCoachingProvider>
+        <BrowserRouter>
+          <Shell />
+        </BrowserRouter>
+      </LiveCoachingProvider>
     </AuthProvider>
   )
 }

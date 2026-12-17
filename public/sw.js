@@ -8,7 +8,7 @@
  * Меняете логику — поднимите SW_VERSION, старые кеши подчистятся сами.
  */
 
-const SW_VERSION = 'v2'
+const SW_VERSION = 'v3'
 const CACHE = `trainer-crm-${SW_VERSION}`
 const OFFLINE_URL = '/index.html'
 
@@ -39,6 +39,10 @@ self.addEventListener('fetch', event => {
   // Чужие домены и Supabase не трогаем вообще: данные клиентов не кешируются
   if (url.origin !== self.location.origin) return
   if (url.hostname.indexOf('supabase') !== -1) return
+
+  // Команда для iPhone: скачивание через воркер портит имя файла (Safari сохраняет .html)
+  // и затирает офлайн-копию index.html. Пусть браузер качает сам.
+  if (url.pathname.endsWith('.shortcut')) return
 
   // Навигация: сеть первая, кеш — только когда сети нет
   if (request.mode === 'navigate') {

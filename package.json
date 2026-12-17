@@ -27,6 +27,7 @@
   "scripts": {
     "start": "react-scripts start",
     "build": "react-scripts build",
+    "demo": "REACT_APP_DEMO=1 PORT=3100 BROWSER=none react-scripts start",
     "seed:demo": "node scripts/seed-demo.mjs",
     "cap:sync": "npm run build && npx cap sync ios",
     "cap:open": "npx cap open ios"

@@ -18,9 +18,11 @@ import StatsTab from '../components/stats/StatsTab'
 import ScheduleTab from '../components/schedule/ScheduleTab'
 import TelegramLinkButton from '../components/clients/TelegramLinkButton'
 import ReportList from '../components/reports/ReportList'
+import DiaryPanel from '../components/clients/DiaryPanel'
 
 const TABS = [
   { id: 'reports', label: 'Отчёты', coachingOnly: true },
+  { id: 'diary', label: 'Дневник', coachingOnly: true },
   { id: 'programs', label: 'Программы' },
   { id: 'schedule', label: 'Расписание' },
   { id: 'payments', label: 'Оплаты' },
@@ -172,6 +174,7 @@ export default function ClientDetailPage() {
       </div>
 
       {activeTab === 'reports' && coaching && <ReportList clientId={id} mode="trainer" client={client} onUnseenChange={onUnseen} />}
+      {activeTab === 'diary' && coaching && <DiaryPanel clientId={id} />}
       {activeTab === 'programs' && <ProgramsTab clientId={id} />}
       {activeTab === 'schedule' && <ScheduleTab clientId={id} />}
       {activeTab === 'payments' && <PaymentsTab clientId={id} client={client} />}

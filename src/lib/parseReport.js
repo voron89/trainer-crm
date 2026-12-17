@@ -32,7 +32,7 @@ const WARMUP_RE = new RegExp(String.raw`^(${NUM}(?:\s*\/\s*${NUM})*)\s*(?:на|�
 // «10,9,,9» → [10, 9, 9]; пустые и мусорные значения пропускаем
 const repsList = s => String(s).split(/[,\s]+/).map(x => x.trim()).filter(x => /^\d+$/.test(x)).map(Number)
 
-const normName = s => s.toLowerCase().replace(/\(.*?\)/g, '').replace(/[^a-zа-яёіїєґ0-9 ]/gi, ' ').replace(/\s+/g, ' ').trim()
+export const normName = s => s.toLowerCase().replace(/\(.*?\)/g, '').replace(/[^a-zа-яёіїєґ0-9 ]/gi, ' ').replace(/\s+/g, ' ').trim()
 
 export function parseReport(text) {
   const days = []
