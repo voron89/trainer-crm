@@ -213,3 +213,12 @@
 .vl .vl-list [data-s] { color: var(--ink2) } .vl .vl-list [data-s=completed] { color: var(--acc2) } .vl .vl-list [data-s=missed] { color: #FF9C9C }
 .vl-card > .vl-meter { flex: none }
 .vl-week em { font-style: normal; font-size: 12.5px; font-weight: 700; color: var(--acc2) } .vl .vl-week button:disabled:is(.ok, .ses) { opacity: 1 }
+
+/* ── чат ── */
+.vl-nav a .ch-badge { margin-left: auto }
+.vl-chat { height: calc(100dvh - 128px); min-height: 400px; grid-template-rows: auto minmax(0, 1fr) }
+.vl-chat > .vl-card { min-height: 0 }
+.vl .vl-chat-btn { display: none; position: relative }
+@media (max-width: 860px) { .vl .vl-chat-btn { display: grid } .vl-chat { height: calc(100dvh - 152px - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px)); margin-bottom: -24px } }
+.vl-chat-btn .ch-badge { position: absolute; top: -6px; right: -6px }
+.vl-more .ch-badge { margin-left: auto } .vl-more .ch-badge + svg { margin-left: 8px }

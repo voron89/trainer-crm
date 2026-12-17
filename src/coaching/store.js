@@ -5,6 +5,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react'
 import { supabase } from '../lib/supabase'
 import { uploadReportPhotos, signedUrls, pingReports, REPORTS_BUCKET } from '../lib/reports'
+import { chatApi, unreadFor, useUnread } from '../lib/chat'
 import { useAuth } from '../hooks/useAuth'
 import { DEFAULT_TARGETS, addDays, allWorkouts, today } from './model'
 
@@ -71,6 +72,8 @@ const liveApi = {
   },
   upload: uploadReportPhotos,
   signedUrls,
+  chat: chatApi,
+  unread: unreadFor,
 }
 
 const ACCENT_KEY = 'vl-accent'
@@ -172,6 +175,9 @@ export function CoachingProvider({ api, profile, children }) {
     }
   }, [api, id])
 
+  const chat = useMemo(() => (id ? api.chat(id) : null), [api, id])
+  const unread = useUnread(useMemo(() => (id ? () => api.unread(id) : null), [api, id]))
+
   const accent = ACCENTS.find(a => a.id === accentId) || ACCENTS[0]
   const value = {
     profile, client, error, reload: load,
@@ -185,7 +191,7 @@ export function CoachingProvider({ api, profile, children }) {
       Object.entries(data?.targets || {}).forEach(([k, v]) => { if (v != null) t[k] = v })
       return t
     }, [data?.targets]),
-    ...actions, signedUrls: api.signedUrls, demo: Boolean(api.demo),
+    ...actions, chat, unread, signedUrls: api.signedUrls, demo: Boolean(api.demo),
     accent, setAccent: a => { setAccentId(a); ls.set(ACCENT_KEY, a) },
     sheet, openSheet: day => setSheet(day || today()), closeSheet: () => setSheet(null),
     toast, notify: setToast,

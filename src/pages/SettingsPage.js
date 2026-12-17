@@ -9,7 +9,7 @@ import { tgLink } from '../components/clients/TelegramLinkButton'
 import MyDataCard from '../components/settings/MyDataCard'
 import {
   Bell, MessageCircle, Send, BarChart2, Trash2, AlertTriangle,
-  ChevronRight, ScanFace, Shield,
+  ChevronRight, ScanFace, Shield, Network,
 } from 'lucide-react'
 
 const DELETE_FUNCTION_URL = `${process.env.REACT_APP_SUPABASE_URL}/functions/v1/delete-account`
@@ -201,7 +201,7 @@ export default function SettingsPage() {
       {/* ── Разделы, скрытые на телефоне ──────────────── */}
       {isTrainer && (
         <div className="card" style={{ marginBottom: 16, padding: 0, overflow: 'hidden' }}>
-          {trainerExtra.map(({ to, label, icon: Icon }, i) => (
+          {(profile?.is_owner ? [...trainerExtra, { to: '/owner', label: 'Сеть', icon: Network }] : trainerExtra).map(({ to, label, icon: Icon }, i) => (
             <Link
               key={to}
               to={to}

@@ -19,6 +19,7 @@ export default function ClientsPage() {
   const [showModal, setShowModal] = useState(false)
   const [unseen, setUnseen] = useState({})
   const [unpaid, setUnpaid] = useState({})
+  const [unread, setUnread] = useState({})
 
   // Непросмотренные отчёты клиентов на онлайн-ведении
   useEffect(() => {
@@ -27,6 +28,13 @@ export default function ClientsPage() {
         const m = {}
         for (const r of data || []) m[r.client_id] = (m[r.client_id] || 0) + 1
         setUnseen(m)
+      })
+    // Непрочитанные сообщения в чате
+    supabase.from('chat_messages').select('client_id').eq('sender', 'client').is('read_at', null)
+      .then(({ data }) => {
+        const m = {}
+        for (const r of data || []) m[r.client_id] = (m[r.client_id] || 0) + 1
+        setUnread(m)
       })
     // Проведённые, но не оплаченные тренировки
     supabase.from('client_session_balance').select('client_id, sessions_unpaid').gt('sessions_unpaid', 0)
@@ -135,6 +143,11 @@ export default function ClientsPage() {
                     {unpaid[client.id] > 0 && (
                       <span style={{ fontSize: 11, fontWeight: 700, background: 'rgba(239,68,68,0.15)', color: 'var(--danger)', borderRadius: 10, padding: '1px 8px' }}>
                         не оплачено: {unpaid[client.id]} тр.
+                      </span>
+                    )}
+                    {unread[client.id] > 0 && (
+                      <span style={{ fontSize: 11, fontWeight: 700, background: 'var(--accent)', color: 'white', borderRadius: 10, padding: '1px 8px' }}>
+                        💬 новых сообщений: {unread[client.id]}
                       </span>
                     )}
                     {unseen[client.id] > 0 && (

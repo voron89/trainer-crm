@@ -13,6 +13,7 @@ import HealthPage from './HealthPage'
 import ProgressPage from './ProgressPage'
 import SchedulePage from './SchedulePage'
 import { PaymentsPage, ReportsPage } from './CoachPages'
+import ChatPage from './ChatPage'
 import { addDays, sessionToText, today, weekday } from './model'
 
 const ID = 'demo-client'
@@ -116,6 +117,27 @@ const sessions = [
 ]
 const gymPrograms = programs.map(p => ({ ...p, workouts: p.workouts.map(w => ({ ...w, exercises: w.exercises.map(ex => ({ ...ex, exercise_sets: ex.exercise_sets.flatMap(s => (s.set_type !== 'failure' || s.set_number !== 1 ? [{ ...s, set_number: s.set_number + 1 }]
   : [3, 2, 1, 0].map(k => ({ ...s, id: `${s.id}k${k}`, is_active: k === 0, planned_weight: Math.round(s.planned_weight * (1 - 0.06 * k) * 2) / 2, actual_reps_log: [s.planned_reps, s.planned_reps - 1], created_at: at2(5 + k * 14, 18) })))) })) })) }))
+// Чат: тренер «отвечает» сам через пару секунд
+let n = 0
+const msg = (sender, body, ago, rest) => ({ id: `m${n++}`, sender, body, photos: [], source: 'app', created_at: new Date(Date.now() - ago * 60e3).toISOString(), read_at: 'да', ...rest })
+const chat = [
+  msg('client', 'Здравствуйте! После приседаний тянет переднюю поверхность бедра. Это нормально?', 1585),
+  msg('trainer', 'Да, это обычная крепатура после роста веса. Если боль острая или в колене, сразу напиши.', 1560),
+  msg('client', 'Поняла, боли в колене нет. Вот мой обед, хватает белка?', 190, { photos: ['f2'], source: 'bot' }),
+  msg('trainer', 'Порция хорошая. Добавь вечером творог, и норма на день закрыта.', 45, { read_at: null }),
+]
+const demoChat = {
+  list: async before => (before ? [] : chat.map(m => ({ ...m }))),
+  async send(body, files) {
+    const m = msg('client', body, 0, { read_at: null, photos: files.length ? await demoApi.upload(ID, files) : [] })
+    chat.push(m)
+    setTimeout(() => { m.read_at = 'да' }, 2000)
+    setTimeout(() => chat.push(msg('trainer', 'Это демо, тренер здесь не настоящий. В кабинете ваше сообщение придёт тренеру сразу.', 0, { read_at: null })), 4000)
+    return wait({ ...m })
+  },
+  read: async () => chat.forEach(m => { if (m.sender === 'trainer') m.read_at = 'да' }),
+  signedUrls: async paths => Object.fromEntries(paths.map(p => [p, photoMap[p]])),
+}
 const demoApi = {
   demo: true,
   findClient: async () => ({ id: ID, full_name: 'Марина Пример', client_type: gym ? 'gym' : 'online_coaching' }),
@@ -138,6 +160,8 @@ const demoApi = {
   async deleteReport(r) { reports.splice(reports.findIndex(x => x.id === r.id), 1) },
   upload: async (id, files) => files.map((f, i) => { const k = `u${Date.now()}${i}`; photoMap[k] = URL.createObjectURL(f); return k }),
   signedUrls: async paths => Object.fromEntries(paths.map(p => [p, photoMap[p]])),
+  chat: () => demoChat,
+  unread: async () => chat.filter(m => m.sender === 'trainer' && !m.read_at).length,
 }
 const PROFILE = { id: 'demo', role: 'client', full_name: 'Марина Пример' }
 
@@ -148,7 +172,7 @@ function Screens() {
   return <Shell><div className="vl-seg vl-demo-kind" role="group" aria-label="Чей кабинет показать">{[[false, 'Онлайн-ведение'], [true, 'Клиент зала']].map(([v, l]) => <button key={l} aria-pressed={c.hasSessions === v} onClick={() => pick(v)}>{l}</button>)}</div><Routes>
     <Route path="/my-home" element={<HomePage />} /><Route path="/my-workouts" element={<TrainingPage />} /><Route path="/my-session" element={<SessionPage />} />
     <Route path="/my-nutrition" element={<NutritionPage />} /><Route path="/my-stats" element={<ProgressPage />} /><Route path="/my-reports" element={<ReportsPage />} />
-    <Route path="/my-schedule" element={<SchedulePage />} /><Route path="/my-payments" element={<PaymentsPage />} /><Route path="/my-health" element={<HealthPage />} /><Route path="/my-more" element={<MorePage />} /><Route path="*" element={<Navigate to="/my-home" replace />} />
+    <Route path="/my-schedule" element={<SchedulePage />} /><Route path="/my-chat" element={<ChatPage />} /><Route path="/my-payments" element={<PaymentsPage />} /><Route path="/my-health" element={<HealthPage />} /><Route path="/my-more" element={<MorePage />} /><Route path="*" element={<Navigate to="/my-home" replace />} />
   </Routes></Shell>
 }
 export default function DemoApp() {

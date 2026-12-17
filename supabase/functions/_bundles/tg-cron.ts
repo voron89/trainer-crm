@@ -260,6 +260,71 @@ async function deliverReportComment(reportId: string) {
   return !!res?.ok
 }
 
+// ── Чат тренера с клиентом (миграция 16) ─────────────────────
+
+/** Ссылка на чат в CRM. По ней же бот узнаёт клиента, когда тренер отвечает на уведомление */
+const chatLink = (clientId: string) => `${CRM_URL}/clients/${clientId}?tab=chat`
+
+/**
+ * Сообщить собеседнику в Telegram о непрочитанных сообщениях чата.
+ * Несколько сообщений подряд приходят одним уведомлением. Отметка notified_at
+ * ставится до отправки — параллельный запуск не продублирует.
+ * minAgeSec: дать время прочитать в открытом чате и не дёргать зря.
+ */
+async function deliverChat(opts: { minAgeSec?: number; clientId?: string } = {}) {
+  let q = admin.from('chat_messages').select('id, client_id, sender, body, photos')
+    .is('notified_at', null).is('read_at', null)
+    .gte('created_at', new Date(Date.now() - 3 * 86400_000).toISOString())
+    .lte('created_at', new Date(Date.now() - (opts.minAgeSec ?? 0) * 1000).toISOString())
+  if (opts.clientId) q = q.eq('client_id', opts.clientId)
+  const { data: fresh, error } = await q.order('created_at').limit(200) as { data: any[] | null; error: any }
+  if (error) { console.error('chat:', error.message); return 0 }
+
+  const groups = new Map<string, any[]>()
+  for (const m of fresh ?? []) {
+    const key = `${m.client_id}:${m.sender}`
+    groups.set(key, [...(groups.get(key) ?? []), m])
+  }
+
+  let sent = 0
+  for (const group of groups.values()) {
+    const { data: claimed } = await admin.from('chat_messages')
+      .update({ notified_at: new Date().toISOString() })
+      .in('id', group.map(m => m.id)).is('notified_at', null).is('read_at', null)
+      .select('id') as { data: any[] | null }
+    const ids = (claimed ?? []).map(r => r.id)
+    const msgs = group.filter(m => ids.includes(m.id))
+    if (!msgs.length) continue
+
+    const { data: c } = await admin.from('clients')
+      .select('id, full_name, trainer_id, telegram_chat_id, profile_id').eq('id', msgs[0].client_id).single()
+    if (!c) continue
+    const toTrainer = msgs[0].sender === 'client'
+    let chat = c.telegram_chat_id
+    if (toTrainer) {
+      const { data: t } = await admin.from('profiles').select('telegram_chat_id, notify_telegram').eq('id', c.trainer_id).single()
+      chat = t?.notify_telegram === false ? null : t?.telegram_chat_id
+    }
+    if (!chat) continue
+
+    const text = msgs.map(m => m.body).filter(Boolean).join('\n\n')
+    const photos = msgs.reduce((n, m) => n + (m.photos?.length ?? 0), 0)
+    const body = [text.length > 3000 ? `${text.slice(0, 3000)}…` : text, photos ? `📷 Фото: ${photos}` : ''].filter(Boolean).join('\n')
+    const res = await send(chat, toTrainer
+      ? `💬 <b>${esc(c.full_name)}</b>:\n${esc(body)}\n\n${chatLink(c.id)}`
+      : `💬 <b>Тренер</b>:\n${esc(body)}\n\nОтветить можно прямо здесь${c.profile_id ? ` или в кабинете: ${CRM_URL}/my-chat` : ''}`,
+      { disable_web_page_preview: true })
+    if (res?.ok) sent++
+    else if (!res || res.error_code === 429 || res.error_code >= 500) {
+      // Telegram временно недоступен — следующий плановый запуск повторит
+      await admin.from('chat_messages').update({ notified_at: null }).in('id', ids)
+    } else if (res.error_code === 403 && !toTrainer) {
+      await admin.from('clients').update({ telegram_chat_id: null }).eq('telegram_chat_id', chat)
+    }
+  }
+  return sent
+}
+
 // ════════════════════════════════════════════════════════════
 
 // supabase/functions/tg-cron/index.ts
@@ -273,6 +338,9 @@ async function deliverReportComment(reportId: string) {
 //                    присылал отчёт. Запускается вместе с reminders и из CRM сразу
 //                    после отправки отчёта/комментария.
 //
+//   ?job=chat      — новые сообщения чата: CRM зовёт сразу после отправки,
+//                    вместе с reminders — на случай, если вызов не дошёл
+//
 //   ?job=setup     — один раз после деплоя: вебхук и меню команд бота
 //
 // Деплой:
@@ -284,6 +352,7 @@ async function deliverReportComment(reportId: string) {
 
 const REMIND_BEFORE_MIN = Number(Deno.env.get('TG_REMIND_BEFORE_MIN') ?? 120)
 const MORNING_HOUR = Number(Deno.env.get('TG_MORNING_HOUR') ?? 8)
+const CHAT_WAIT_SEC = 12
 const REPORT_REMIND_HOUR = Number(Deno.env.get('TG_REPORT_REMIND_HOUR') ?? 19)
 
 const json = (body: unknown, status = 200) =>
@@ -462,8 +531,13 @@ Deno.serve(async req => {
   const job = url.searchParams.get('job')
 
   try {
-    if (job === 'reminders') return json({ ...(await runReminders()), reports: await runReports() })
+    if (job === 'reminders') return json({ ...(await runReminders()), reports: await runReports(), chat: await deliverChat({ minAgeSec: CHAT_WAIT_SEC }) })
     if (job === 'reports') return json(await runReports())
+    if (job === 'chat') {
+      // Собеседник может сидеть в открытом чате: даём ему прочитать без уведомления
+      await new Promise(r => setTimeout(r, (CHAT_WAIT_SEC + 1) * 1000))
+      return json({ chat: await deliverChat({ minAgeSec: CHAT_WAIT_SEC }) })
+    }
     if (job === 'morning') return json(await runMorning())
     if (job === 'setup') return json(await runSetup())
     return json({ error: 'unknown job' }, 400)

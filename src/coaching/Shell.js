@@ -1,9 +1,10 @@
 // src/coaching/Shell.js — каркас кабинета: меню, шапка, форма «Внести день»
 import { useEffect, useRef, useState } from 'react'
 import { NavLink, Link, useLocation } from 'react-router-dom'
-import { CalendarDays, HeartPulse, LayoutGrid, Dumbbell, Salad, TrendingUp, MessageSquareText, CreditCard, Settings, Plus, Palette, Flame, X, Check, ChevronRight } from 'lucide-react'
+import { CalendarDays, MessageCircle, HeartPulse, LayoutGrid, Dumbbell, Salad, TrendingUp, MessageSquareText, CreditCard, Settings, Plus, Palette, Flame, X, Check, ChevronRight } from 'lucide-react'
 import { ACCENTS, useCoaching } from './store'
 import { WD, activeDays, addDays, fmtDay, kcalFrom, plural, streak, toNum, today, weekStart, weekday } from './model'
+import '../components/chat/chat.css'
 import './coaching.css'
 
 const NAV = [
@@ -11,6 +12,7 @@ const NAV = [
   { to: '/my-workouts', label: 'Тренировки', short: 'План', icon: Dumbbell },
   { to: '/my-nutrition', label: 'Питание', icon: Salad },
   { to: '/my-stats', label: 'Прогресс', icon: TrendingUp },
+  { to: '/my-chat', label: 'Чат', icon: MessageCircle },
   { to: '/my-schedule', label: 'Расписание', icon: CalendarDays, sessions: true },
   { to: '/my-reports', label: 'Отчёты', icon: MessageSquareText },
   { to: '/my-payments', label: 'Оплата', icon: CreditCard },
@@ -39,13 +41,14 @@ export default function Shell({ children }) {
     <div className="vl" style={style}>
       <nav className="vl-side" aria-label="Разделы">
         <Logo />
-        <div className="vl-nav">{nav.map(({ to, label, icon: Icon }) => <NavLink key={to} to={to}><Icon size={18} />{label}</NavLink>)}</div>
+        <div className="vl-nav">{nav.map(({ to, label, icon: Icon }) => <NavLink key={to} to={to}><Icon size={18} />{label}{to === '/my-chat' && <Unread />}</NavLink>)}</div>
         <Streak />
       </nav>
       <div className="vl-main" ref={main}>
         <div className="vl-top">
           <span className="vl-only-m"><Logo /></span>
           <span className="vl-date">{fmtDay(today(), { weekday: 'long', day: 'numeric', month: 'long' })}</span>
+          <Link to="/my-chat" className="vl-icon-btn vl-chat-btn" aria-label={c.unread ? `Чат с тренером, новых: ${c.unread}` : 'Чат с тренером'}><MessageCircle size={18} /><Unread /></Link>
           <Accent />
           <button className="vl-btn" onClick={() => c.openSheet()}><Plus size={17} /> Внести день</button>
         </div>
@@ -56,7 +59,7 @@ export default function Shell({ children }) {
         {nav.slice(0, 2).map(tab)}
         <button onClick={() => c.openSheet()} className="vl-fab" aria-label="Внести данные за день"><Plus size={24} /></button>
         {nav.slice(2, 4).map(tab)}
-        <NavLink to="/my-more" className={['/my-schedule', '/my-reports', '/my-payments', '/my-health', '/settings'].includes(pathname) ? 'active' : undefined}><MessageSquareText size={21} /><span>Тренер</span></NavLink>
+        <NavLink to="/my-more" className={['/my-chat', '/my-schedule', '/my-reports', '/my-payments', '/my-health', '/settings'].includes(pathname) ? 'active' : undefined}><MessageSquareText size={21} /><span>Тренер</span></NavLink>
       </nav>
       {c.sheet && <DaySheet key={c.sheet} day={c.sheet} />}
       <div className="vl-toast" role="status">{c.toast && <span><Check size={16} />{c.toast}</span>}</div>
@@ -64,6 +67,11 @@ export default function Shell({ children }) {
   )
 }
 const tab = ({ to, label, short, icon: Icon }) => <NavLink key={to} to={to}><Icon size={21} /><span>{short || label}</span></NavLink>
+
+function Unread() {
+  const { unread } = useCoaching()
+  return unread > 0 ? <span className="ch-badge">{unread > 99 ? '99+' : unread}</span> : null
+}
 
 function Logo() {
   return <Link to="/my-home" className="vl-logo"><i />VORONOVSKIY<span>LAB</span></Link>
@@ -75,7 +83,7 @@ export function MorePage() {
   return <div className="vl-page">
     <h1>Тренер и аккаунт</h1>
     <Card className="vl-more">{navFor(c).slice(4).map(({ to, label, icon: Icon }) =>
-      <Link key={to} to={to}><span className="vl-ico"><Icon size={17} /></span>{label}<ChevronRight size={17} /></Link>)}</Card>
+      <Link key={to} to={to}><span className="vl-ico"><Icon size={17} /></span>{label}{to === '/my-chat' && <Unread />}<ChevronRight size={17} /></Link>)}</Card>
     <Streak />
   </div>
 }

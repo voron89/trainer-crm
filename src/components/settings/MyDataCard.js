@@ -31,7 +31,7 @@ const OPTIONS = [
 const NOT_SEES = [
   'Ваш пароль и пароли клиентов',
   'Ссылку привязки вашего Telegram-бота',
-  'Переписку клиентов с ботом — она не хранится',
+  'Чат с клиентами — его видите только вы и сам клиент',
 ]
 
 const DEFAULT_VIS = Object.fromEntries(OPTIONS.map(o => [o.key, true]))

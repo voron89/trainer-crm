@@ -9,13 +9,14 @@
 //   кнопки «Буду / Перенести / Отменить» под напоминанием
 //   онлайн-ведение: фото → отчёт по питанию за сегодня, текст тренировки
 //     (📌 упражнения, «вес х повторы») → отчёт по тренировке; оба видны в CRM
-//   любой другой текст клиента пересылается тренеру
+//   любое другое сообщение клиента — в чат CRM и тренеру
+//   тренер отвечает («Ответить») на сообщение клиента — ответ уходит в чат и клиенту
 //
 // Деплой без проверки JWT — Telegram его не передаёт, вместо этого
 // проверяется секрет вебхука (выводится из токена бота, см. _shared):
 //   supabase functions deploy tg-bot --no-verify-jwt
 
-import { admin, tg, send, esc, fmtTime, fmtDate, buildDayDigest, webhookSecret, botConfigured, notifyTrainerReport, workoutStats, downloadTgFile, TZ, CRM_URL } from '../_shared/telegram.ts'
+import { admin, tg, send, esc, fmtTime, fmtDate, buildDayDigest, webhookSecret, botConfigured, notifyTrainerReport, workoutStats, downloadTgFile, deliverChat, chatLink, TZ, CRM_URL } from '../_shared/telegram.ts'
 
 const RESPONSE_TEXT: Record<string, { client: string; trainer: string }> = {
   confirmed: { client: '✅ Отлично, жду тебя!', trainer: '✅ подтвердил(а)' },
@@ -176,20 +177,29 @@ function looksLikeWorkout(text: string) {
   return (/📌/.test(text) && n >= 1) || n >= 3
 }
 
-async function saveNutritionPhoto(chatId: string, client: any, msg: any) {
+const isImage = (msg: any) => Boolean(msg.photo) || /^image\//.test(msg.document?.mime_type ?? '')
+
+// Фото из Telegram — в папку клиента. null, если не получилось
+async function storePhoto(clientId: string, msg: any) {
   // Самый крупный вариант не больше 1600 px — хватает, чтобы читать скриншоты FatSecret
   const sizes = [...(msg.photo ?? [])].sort((a: any, b: any) => a.width * a.height - b.width * b.height)
   const pick = msg.photo
     ? (sizes.filter((p: any) => Math.max(p.width, p.height) <= 1600).pop() ?? sizes[sizes.length - 1])
     : msg.document
   const file = pick && await downloadTgFile(pick.file_id)
-  if (!file) return send(chatId, 'Не получилось сохранить фото, попробуй ещё раз.')
+  if (!file) return null
 
   const today = new Date().toLocaleDateString('en-CA', { timeZone: TZ })
-  const path = `${client.id}/${today}-${crypto.randomUUID()}.${file.ext}`
+  const path = `${clientId}/${today}-${crypto.randomUUID()}.${file.ext}`
   const { error: upErr } = await admin.storage.from('client-reports')
     .upload(path, file.bytes, { contentType: MIME[file.ext], upsert: false })
-  if (upErr) { console.error('report upload:', upErr); return send(chatId, 'Не получилось сохранить фото, попробуй ещё раз.') }
+  if (upErr) { console.error('photo upload:', upErr); return null }
+  return path
+}
+
+async function saveNutritionPhoto(chatId: string, client: any, msg: any) {
+  const path = await storePhoto(client.id, msg)
+  if (!path) return send(chatId, 'Не получилось сохранить фото, попробуй ещё раз.')
 
   const { data: res, error } = await admin.rpc('add_nutrition_photos', {
     p_client: client.id, p_paths: [path], p_text: msg.caption ?? null, p_source: 'bot',
@@ -217,6 +227,57 @@ async function saveWorkoutReport(chatId: string, client: any, text: string) {
     { disable_web_page_preview: true })
 }
 
+// ── Чат CRM (миграция 16) ────────────────────────────────────
+
+// Что записать в чат: текст, фото или пометку о том, что осталось в Telegram
+async function chatContent(clientId: string, msg: any) {
+  const body = String(msg.text ?? msg.caption ?? '').trim().slice(0, 4900)
+  const photo = isImage(msg) ? await storePhoto(clientId, msg) : null
+  const other = msg.voice ? '🎤 Голосовое сообщение' : msg.video || msg.video_note ? '🎬 Видео'
+    : isImage(msg) ? '📷 Фото' : msg.text ? '' : '📎 Вложение'
+  return { body: photo || !other ? body : [body, `${other} (в Telegram)`].filter(Boolean).join('\n'), photos: photo ? [photo] : [] }
+}
+
+// Сообщение клиента из бота. false — чат ещё не включён в базе, тогда просто пересылаем
+async function saveChatMessage(clientId: string, msg: any, trainerTold: boolean) {
+  const { error } = await admin.from('chat_messages').insert({
+    client_id: clientId, sender: 'client', source: 'bot', ...(await chatContent(clientId, msg)),
+    notified_at: trainerTold ? new Date().toISOString() : null,
+  })
+  if (error) { console.error('chat message:', error.message); return false }
+  // Раз клиент отвечает здесь, то и пришедшие сюда сообщения тренера он видел
+  await admin.from('chat_messages').update({ read_at: new Date().toISOString() })
+    .eq('client_id', clientId).eq('sender', 'trainer').is('read_at', null).not('notified_at', 'is', null)
+  return true
+}
+
+// Тренер нажал «Ответить» на сообщение клиента: клиента узнаём по ссылке на чат в нём
+async function trainerReply(chatId: string, trainerId: string, msg: any) {
+  const id = String(msg.reply_to_message?.text ?? '').match(/\/clients\/([0-9a-f-]{36})\?tab=chat/)?.[1]
+  if (!id) return false
+  const { data: client } = await admin.from('clients').select('id, full_name, telegram_chat_id, profile_id')
+    .eq('id', id).eq('trainer_id', trainerId).maybeSingle()
+  if (!client) return false
+  if (!msg.text && !isImage(msg)) {
+    await send(chatId, 'Клиенту можно отправить отсюда текст или фото. Остальное пришли ему напрямую.')
+    return true
+  }
+  const { error } = await admin.from('chat_messages')
+    .insert({ client_id: id, sender: 'trainer', source: 'bot', ...(await chatContent(id, msg)) })
+  if (error) {
+    console.error('chat reply:', error.message)
+    await send(chatId, 'Не получилось отправить, попробуй ещё раз.')
+    return true
+  }
+  await admin.from('chat_messages').update({ read_at: new Date().toISOString() })
+    .eq('client_id', id).eq('sender', 'client').is('read_at', null)
+  await deliverChat({ clientId: id })
+  await send(chatId, client.telegram_chat_id || client.profile_id
+    ? `📨 Отправил: ${esc(client.full_name)}`
+    : `Сохранил в чат, но у клиента ${esc(client.full_name)} нет ни бота, ни кабинета — он не увидит.`)
+  return true
+}
+
 // ── Обычные сообщения ────────────────────────────────────────
 
 async function handleMessage(msg: any) {
@@ -229,7 +290,9 @@ async function handleMessage(msg: any) {
   if (trainer) {
     if (text.startsWith('/today')) return send(chatId, (await buildDayDigest(trainer.id, 0)).text)
     if (text.startsWith('/tomorrow')) return send(chatId, (await buildDayDigest(trainer.id, 1)).text)
-    return send(chatId, '/today — тренировки сегодня\n/tomorrow — завтра')
+    const replied = await trainerReply(chatId, trainer.id, msg)
+    if (replied) return
+    return send(chatId, '/today — тренировки сегодня\n/tomorrow — завтра\n\nЧтобы ответить клиенту, нажми «Ответить» на сообщение с его именем и ссылкой.')
   }
 
   const client = await findClient(chatId)
@@ -251,19 +314,22 @@ async function handleMessage(msg: any) {
 
     // Онлайн-ведение: фото и тексты тренировок — в отчёты
     if (client.client_type === 'online_coaching') {
-      const isImageDoc = msg.document && /^image\//.test(msg.document.mime_type ?? '')
-      if (msg.photo || isImageDoc) return saveNutritionPhoto(chatId, client, msg)
+      if (isImage(msg)) return saveNutritionPhoto(chatId, client, msg)
       if (text && !text.startsWith('/') && looksLikeWorkout(text)) return saveWorkoutReport(chatId, client, text)
     }
 
-    // Всё остальное — тренеру. Фото/голосовые пересылаем как есть.
+    // Всё остальное — в чат CRM и тренеру. Фото/голосовые пересылаем как есть.
     const tChat = await trainerChat(client.trainer_id)
+    const saved = await saveChatMessage(client.id, msg, Boolean(tChat))
+    if (!tChat && saved) return send(chatId, '📨 Передал тренеру')
     if (!tChat) return send(chatId, 'Тренер пока не подключил бота, напиши ему напрямую.')
 
+    const link = saved ? `\n\n${chatLink(client.id)}` : ''
+    const noPreview = { disable_web_page_preview: true }
     if (text) {
-      await send(tChat, `💬 <b>${esc(client.full_name)}</b>:\n${esc(text)}`)
+      await send(tChat, `💬 <b>${esc(client.full_name)}</b>:\n${esc(text.slice(0, 3800))}${link}`, noPreview)
     } else {
-      await send(tChat, `💬 <b>${esc(client.full_name)}</b> прислал(а):`)
+      await send(tChat, `💬 <b>${esc(client.full_name)}</b> прислал(а):${link}`, noPreview)
       await tg('forwardMessage', { chat_id: tChat, from_chat_id: chatId, message_id: msg.message_id })
     }
     return send(chatId, '📨 Передал тренеру')

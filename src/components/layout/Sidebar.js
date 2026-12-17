@@ -3,14 +3,17 @@ import { NavLink, useNavigate } from 'react-router-dom'
 import { useAuth } from '../../hooks/useAuth'
 import { useState, useEffect } from 'react'
 import { supabase } from '../../lib/supabase'
+import { unreadFrom, useUnread } from '../../lib/chat'
+import '../chat/chat.css'
 import {
   LayoutDashboard, Users, Calendar,
-  CreditCard, BarChart2, LogOut, Dumbbell, Bell, MessageCircle, Send, Settings, Network, ClipboardList
+  CreditCard, BarChart2, LogOut, Dumbbell, Bell, MessageCircle, Send, Settings, Network, ClipboardList, MessagesSquare
 } from 'lucide-react'
 
 const trainerNav = [
   { to: '/dashboard', label: 'Главная', icon: LayoutDashboard },
   { to: '/clients', label: 'Клиенты', icon: Users },
+  { to: '/chats', label: 'Чат', icon: MessagesSquare },
   { to: '/schedule', label: 'Расписание', icon: Calendar },
   { to: '/payments', label: 'Оплаты', icon: CreditCard },
   { to: '/requests', label: 'Заявки', icon: Bell },
@@ -31,6 +34,7 @@ const clientNav = [
 const trainerMobileNav = [
   { to: '/dashboard', label: 'Главная', icon: LayoutDashboard },
   { to: '/clients', label: 'Клиенты', icon: Users },
+  { to: '/chats', label: 'Чат', icon: MessagesSquare },
   { to: '/schedule', label: 'Расписание', icon: Calendar },
   { to: '/payments', label: 'Оплаты', icon: CreditCard },
 ]
@@ -60,6 +64,8 @@ const settingsItem = { to: '/settings', label: 'Профиль', icon: Settings 
 // Владельцу сети — отдельный раздел со всеми тренерами
 const ownerItem = { to: '/owner', label: 'Сеть', icon: Network }
 
+const trainerUnread = () => unreadFrom()
+
 function useWindowWidth() {
   const [width, setWidth] = useState(window.innerWidth)
   useEffect(() => {
@@ -80,12 +86,14 @@ export default function Sidebar() {
   const clientType = useClientType(profile)
   const myNav = clientType === 'online_coaching' ? coachingNav : clientNav
   const navItems = isTrainer ? (isOwner ? [...trainerNav, ownerItem] : trainerNav) : myNav
-  const mobileItems = (isTrainer ? (isOwner ? [...trainerMobileNav, ownerItem] : trainerMobileNav) : myNav).concat(settingsItem)
+  const mobileItems = (isTrainer ? trainerMobileNav : myNav).concat(settingsItem)
 
   async function handleSignOut() {
     await signOut()
     navigate('/login')
   }
+
+  const unread = useUnread(isTrainer ? trainerUnread : null)
 
   const initials = profile?.full_name
     ? profile.full_name.split(' ').map(n => n[0]).join('').slice(0, 2).toUpperCase()
@@ -110,7 +118,10 @@ export default function Sidebar() {
             color: isActive ? 'var(--accent)' : 'var(--text-muted)',
             gap: 2, minWidth: 0,
           })}>
-            <Icon size={20} />
+            <span style={{ position: 'relative', display: 'grid' }}>
+              <Icon size={20} />
+              {to === '/chats' && unread > 0 && <b className="ch-badge" style={{ position: 'absolute', top: -8, left: 11 }}>{unread > 99 ? '99+' : unread}</b>}
+            </span>
             <span style={{ fontSize: 9, fontWeight: 500, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', maxWidth: '100%', textAlign: 'center' }}>
               {label}
             </span>
@@ -148,6 +159,7 @@ export default function Sidebar() {
           })}>
             <Icon size={17} />
             {label}
+            {to === '/chats' && unread > 0 && <b className="ch-badge" style={{ marginLeft: 'auto', outline: '1px solid rgba(255,255,255,.35)' }}>{unread > 99 ? '99+' : unread}</b>}
           </NavLink>
         ))}
       </div>

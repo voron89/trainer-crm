@@ -1,0 +1,58 @@
+/* Чат. Цвета берёт у окружения: в CRM — обычные, в кабинете клиента — выбранный акцент. */
+.ch { display: flex; flex-direction: column; min-height: 0; flex: 1; gap: 10px }
+.ch *, .ch { box-sizing: border-box }
+.ch button { font: inherit; border: 0; background: none; color: inherit; cursor: pointer }
+.ch button:disabled { opacity: .45; cursor: default }
+.ch-feed { flex: 1; min-height: 0; overflow: hidden auto; overscroll-behavior: contain; overflow-anchor: none; display: flex; flex-direction: column; gap: 6px; padding: 4px 4px 4px 0 }
+.ch-feed > :first-child { margin-top: auto }
+.ch-day { align-self: center; font-size: 12.5px; color: var(--text-secondary); margin: 10px 0 4px }
+.ch-more { align-self: center; min-height: 40px; padding: 0 16px; font-size: 13.5px !important; font-weight: 600 !important; color: var(--accent-hover) !important }
+.ch-empty { margin: auto; max-width: 40ch; text-align: center; color: var(--text-secondary); font-size: 14.5px; line-height: 1.5; padding: 24px 8px }
+.ch-msg { align-self: flex-start; max-width: min(82%, 560px); padding: 9px 13px 7px; border-radius: 16px 16px 16px 5px; background: var(--bg-input); color: var(--text-primary); font-size: 15px; line-height: 1.42 }
+.ch-msg.mine { align-self: flex-end; border-radius: 16px 16px 5px 16px; background: color-mix(in srgb, var(--accent) 34%, var(--bg-card)) }
+.ch-msg > p { white-space: pre-wrap; overflow-wrap: anywhere; margin: 0 }
+.ch .ch-msg a { color: inherit; text-decoration: underline; text-underline-offset: 2px }
+.ch-msg > small { display: flex; align-items: center; justify-content: flex-end; gap: 4px; margin-top: 3px; font-size: 11.5px; color: color-mix(in srgb, var(--text-primary) 68%, transparent) }
+.ch-photos { display: grid; gap: 4px; margin: -4px -8px 6px }
+.ch-photos.many { grid-template-columns: repeat(2, minmax(0, 150px)) }
+.ch-photos button { display: block; width: min(260px, 60vw); min-height: 120px; border-radius: 12px; overflow: hidden; background: rgba(0,0,0,.25) !important; padding: 0 }
+.ch-photos.many button { width: auto; aspect-ratio: 1; min-height: 0 }
+.ch-photos img { display: block; width: 100%; height: 100%; max-height: 340px; object-fit: cover }
+.ch-form { display: grid; gap: 8px }
+.ch-row { display: flex; align-items: flex-end; gap: 8px }
+.ch .ch-row textarea { flex: 1; min-width: 0; min-height: 46px; resize: none; padding: 12px 14px; border-radius: 15px; border: 1px solid var(--border); background: var(--bg-input); color: var(--text-primary); font: inherit; font-size: 16px; line-height: 1.35; outline-offset: 0 }
+.ch-row textarea::placeholder { color: var(--text-secondary) }
+.ch-row textarea:focus { outline: 2px solid var(--accent) }
+.ch .ch-btn { width: 46px; height: 46px; flex: none; display: grid; place-items: center; border-radius: 15px; background: var(--bg-input); color: var(--text-secondary) }
+.ch .ch-btn.send { background: var(--accent); color: var(--acc-ink, #fff) }
+.ch-files { display: flex; gap: 8px; flex-wrap: wrap }
+.ch-files span { position: relative }
+.ch-files img { display: block; width: 62px; height: 62px; object-fit: cover; border-radius: 12px }
+.ch .ch-files button { position: absolute; top: -8px; right: -8px; width: 28px; height: 28px; display: grid; place-items: center; border-radius: 50%; background: var(--bg-card); border: 1px solid var(--border); color: var(--text-primary) }
+.ch-err { color: #FF8B8B; font-size: 13.5px; margin: 0 } .ch-busy { color: var(--text-secondary); font-size: 13.5px; margin: 0 }
+.ch-zoom { position: fixed; inset: 0; z-index: 400; display: grid; place-items: center; padding: 16px; background: rgba(0,0,0,.88); cursor: zoom-out }
+.ch-zoom img { max-width: 100%; max-height: calc(100dvh - 32px); object-fit: contain; border-radius: 10px }
+
+.ch-badge { flex: none; min-width: 20px; padding: 1px 6px; border-radius: 10px; font-size: 11.5px; line-height: 18px; font-weight: 700; text-align: center; background: var(--accent); color: var(--acc-ink, #fff) }
+
+/* страница «Чат» у тренера: список слева, переписка справа */
+.cht { display: grid; grid-template-columns: 320px minmax(0, 1fr); gap: 16px; height: calc(100dvh - 160px); min-height: 420px }
+.cht-list { min-width: 0; display: flex; flex-direction: column; gap: 10px; min-height: 0 }
+.cht-list > div { flex: 1; overflow-y: auto; display: grid; grid-template-columns: minmax(0, 1fr); gap: 4px; align-content: start }
+.cht-item { width: 100%; display: flex; align-items: center; gap: 12px; padding: 10px 12px; border: 1px solid transparent; border-radius: 12px; background: none; color: var(--text-primary); font: inherit; text-align: left; cursor: pointer }
+.cht-item:hover { background: var(--bg-card) } .cht-item.on { background: var(--bg-card); border-color: var(--border) }
+.cht-item > span { flex: 1; min-width: 0 }
+.cht-item b, .cht-item small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
+.cht-item b { font-size: 14.5px; font-weight: 600 } .cht-item small { font-size: 13px; color: var(--text-secondary) }
+.cht-item time { font-size: 12px; color: var(--text-secondary) } .cht-item em { display: grid; gap: 4px; justify-items: end; font-style: normal; flex: none }
+.cht-main { display: flex; flex-direction: column; gap: 12px; min-height: 0; background: var(--bg-card); border: 1px solid var(--border); border-radius: 16px; padding: 14px 16px }
+.cht-head { display: flex; align-items: center; gap: 10px; font-weight: 700 } .cht-head a { color: inherit; text-decoration: none } .cht-head a:hover { text-decoration: underline }
+.cht-note { font-size: 13.5px; line-height: 1.45; color: var(--text-secondary); margin: 0 }
+.cht-back { display: none }
+.cht-tab { height: min(680px, calc(100dvh - 120px)) }
+@media (max-width: 768px) {
+  .cht { grid-template-columns: minmax(0, 1fr); height: calc(100dvh - 126px - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px)); margin-bottom: -38px }
+  .cht.open .cht-list, .cht:not(.open) .cht-main { display: none }
+  .cht-back { display: grid }
+  .cht-main { padding: 12px }
+}

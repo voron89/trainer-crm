@@ -2,6 +2,7 @@
 import { useState, useEffect, useCallback } from 'react'
 import { useParams, useNavigate, useSearchParams } from 'react-router-dom'
 import { supabase } from '../lib/supabase'
+import { unreadFrom } from '../lib/chat'
 import { useClients } from '../hooks/useClients'
 import { usePayments } from '../hooks/usePayments'
 import { usePrograms } from '../hooks/usePrograms'
@@ -19,9 +20,11 @@ import ScheduleTab from '../components/schedule/ScheduleTab'
 import TelegramLinkButton from '../components/clients/TelegramLinkButton'
 import ReportList from '../components/reports/ReportList'
 import DiaryPanel from '../components/clients/DiaryPanel'
+import { TrainerChat } from './ChatsPage'
 
 const TABS = [
   { id: 'reports', label: 'Отчёты' },
+  { id: 'chat', label: 'Чат' },
   { id: 'diary', label: 'Дневник' },
   { id: 'programs', label: 'Программы' },
   { id: 'schedule', label: 'Расписание' },
@@ -44,7 +47,7 @@ export default function ClientDetailPage() {
   const client = clients.find(c => c.id === id)
   const coaching = client?.client_type === 'online_coaching'
   // На ведении главное — отчёты, в зале — программа; расписания на ведении нет
-  const tabs = coaching ? TABS.filter(t => t.id !== 'schedule') : [...TABS.slice(2), ...TABS.slice(0, 2)]
+  const tabs = coaching ? TABS.filter(t => t.id !== 'schedule') : [...TABS.slice(3), ...TABS.slice(0, 3)]
 
   // Онлайн-ведение открывается на отчётах, остальные — на программах
   useEffect(() => {
@@ -56,6 +59,14 @@ export default function ClientDetailPage() {
     supabase.from('client_reports').select('id', { count: 'exact', head: true })
       .eq('client_id', id).is('seen_at', null)
       .then(({ count }) => setUnseen(count || 0))
+  }, [id])
+  // ...и непрочитанных сообщений; открытый чат сам отмечает их прочитанными
+  const [unread, setUnread] = useState(0)
+  useEffect(() => {
+    const load = () => unreadFrom(id).then(setUnread).catch(() => {})
+    load()
+    window.addEventListener('chat-change', load)
+    return () => window.removeEventListener('chat-change', load)
   }, [id])
   const onUnseen = useCallback(n => setUnseen(n), [])
 
@@ -167,6 +178,7 @@ export default function ClientDetailPage() {
         {tabs.map(t => (
           <button key={t.id} className={`tab-btn ${activeTab === t.id ? 'active' : ''}`} onClick={() => setActiveTab(t.id)}>
             {t.label}
+            {t.id === 'chat' && unread > 0 && <span className="ch-badge" style={{ marginLeft: 6 }}>{unread}</span>}
             {t.id === 'reports' && unseen > 0 && (
               <span style={{ marginLeft: 6, fontSize: 11, fontWeight: 700, background: 'var(--accent)', color: 'white', borderRadius: 10, padding: '1px 7px' }}>{unseen}</span>
             )}
@@ -175,6 +187,7 @@ export default function ClientDetailPage() {
       </div>
 
       {activeTab === 'reports' && <ReportList clientId={id} mode="trainer" client={client} onUnseenChange={onUnseen} />}
+      {activeTab === 'chat' && <div className="cht-main cht-tab"><TrainerChat clientId={id} reachable={Boolean(client.profile_id || client.telegram_chat_id)} /></div>}
       {activeTab === 'diary' && <DiaryPanel clientId={id} />}
       {activeTab === 'programs' && <ProgramsTab clientId={id} />}
       {activeTab === 'schedule' && <ScheduleTab clientId={id} />}

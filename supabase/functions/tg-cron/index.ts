@@ -9,6 +9,9 @@
 //                    присылал отчёт. Запускается вместе с reminders и из CRM сразу
 //                    после отправки отчёта/комментария.
 //
+//   ?job=chat      — новые сообщения чата: CRM зовёт сразу после отправки,
+//                    вместе с reminders — на случай, если вызов не дошёл
+//
 //   ?job=setup     — один раз после деплоя: вебхук и меню команд бота
 //
 // Деплой:
@@ -17,10 +20,11 @@
 // тренировке уходит один раз (reminder_sent_at), сводка — раз в сутки
 // (profiles.tg_digest_sent_on), так что лишний вызов ничего не продублирует.
 
-import { admin, tg, send, esc, fmtTime, kyivHour, buildDayDigest, reminderKeyboard, webhookSecret, TZ, coachingAlerts, notifyTrainerReport, deliverReportComment, CRM_URL } from '../_shared/telegram.ts'
+import { admin, tg, send, esc, fmtTime, kyivHour, buildDayDigest, reminderKeyboard, webhookSecret, TZ, coachingAlerts, notifyTrainerReport, deliverReportComment, deliverChat, CRM_URL } from '../_shared/telegram.ts'
 
 const REMIND_BEFORE_MIN = Number(Deno.env.get('TG_REMIND_BEFORE_MIN') ?? 120)
 const MORNING_HOUR = Number(Deno.env.get('TG_MORNING_HOUR') ?? 8)
+const CHAT_WAIT_SEC = 12
 const REPORT_REMIND_HOUR = Number(Deno.env.get('TG_REPORT_REMIND_HOUR') ?? 19)
 
 const json = (body: unknown, status = 200) =>
@@ -199,8 +203,13 @@ Deno.serve(async req => {
   const job = url.searchParams.get('job')
 
   try {
-    if (job === 'reminders') return json({ ...(await runReminders()), reports: await runReports() })
+    if (job === 'reminders') return json({ ...(await runReminders()), reports: await runReports(), chat: await deliverChat({ minAgeSec: CHAT_WAIT_SEC }) })
     if (job === 'reports') return json(await runReports())
+    if (job === 'chat') {
+      // Собеседник может сидеть в открытом чате: даём ему прочитать без уведомления
+      await new Promise(r => setTimeout(r, (CHAT_WAIT_SEC + 1) * 1000))
+      return json({ chat: await deliverChat({ minAgeSec: CHAT_WAIT_SEC }) })
+    }
     if (job === 'morning') return json(await runMorning())
     if (job === 'setup') return json(await runSetup())
     return json({ error: 'unknown job' }, 400)

@@ -10,6 +10,7 @@ import AuthPage from './pages/AuthPage'
 import DashboardPage from './pages/DashboardPage'
 import ClientsPage from './pages/ClientsPage'
 import ClientDetailPage from './pages/ClientDetailPage'
+import ChatsPage from './pages/ChatsPage'
 import SchedulePage from './pages/SchedulePage'
 import PaymentsPage from './pages/PaymentsPage'
 import StatsPage from './pages/StatsPage'
@@ -29,6 +30,7 @@ import TrainingPage, { SessionPage } from './coaching/TrainingPage'
 import NutritionPage from './coaching/NutritionPage'
 import HealthPage from './coaching/HealthPage'
 import ProgressPage from './coaching/ProgressPage'
+import ChatPage from './coaching/ChatPage'
 import ClientSchedule from './coaching/SchedulePage'
 import { PaymentsPage as CoachingPayments, ReportsPage as CoachingReports } from './coaching/CoachPages'
 import './styles/global.css'
@@ -101,6 +103,11 @@ function Shell() {
             <AppLayout><DashboardPage /></AppLayout>
           </PrivateRoute>
         } />
+        <Route path="/chats" element={
+          <PrivateRoute allowRoles={['trainer']}>
+            <AppLayout><ChatsPage /></AppLayout>
+          </PrivateRoute>
+        } />
         <Route path="/clients" element={
           <PrivateRoute allowRoles={['trainer']}>
             <AppLayout><ClientsPage /></AppLayout>
@@ -166,6 +173,9 @@ function Shell() {
         } />
         <Route path="/my-health" element={
           <PrivateRoute allowRoles={['client']}><ClientScreen page={<HealthPage />}>{toPlan}</ClientScreen></PrivateRoute>
+        } />
+        <Route path="/my-chat" element={
+          <PrivateRoute allowRoles={['client']}><ClientScreen page={<ChatPage />}>{toPlan}</ClientScreen></PrivateRoute>
         } />
         <Route path="/my-more" element={
           <PrivateRoute allowRoles={['client']}><ClientScreen page={<MorePage />}>{toPlan}</ClientScreen></PrivateRoute>
