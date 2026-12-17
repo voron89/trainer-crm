@@ -1,4 +1,4 @@
-// src/coaching/CoachPages.js — отчёты с ответами тренера и оплата ведения
+// src/coaching/CoachPages.js — отчёты с ответами тренера и оплата
 import { useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { CreditCard, Dumbbell, FileText, Salad, Send, Trash2 } from 'lucide-react'
@@ -6,7 +6,8 @@ import { useCoaching, usePhotoUrls } from './store'
 import { Card } from './Shell'
 import WorkoutReportView from '../components/reports/WorkoutReportView'
 import { parseReport } from '../lib/parseReport'
-import { diffDays, fmtDay, num, paidUntil, plural, today } from './model'
+import { Meter } from './charts'
+import { diffDays, fmtDay, num, packageBalance, paidUntil, plural, today } from './model'
 
 export function ReportsPage() {
   const c = useCoaching()
@@ -65,15 +66,27 @@ function PasteReport({ onDone }) {
 }
 
 export function PaymentsPage() {
-  const { payments, client } = useCoaching()
+  const { payments, client, sessions, hasSessions } = useCoaching()
   const until = paidUntil(payments), left = until ? diffDays(until, today()) : null
   const free = client.free_of_charge
-  return <div className="vl-page"><h1>Оплата ведения</h1><div className="vl-grid">
-    <Card className="vl-c5" title="Статус" icon={CreditCard}>
+  return <div className="vl-page"><h1>{hasSessions ? 'Оплата' : 'Оплата ведения'}</h1><div className="vl-grid">
+    {hasSessions ? <PackageCard {...packageBalance(client, payments, sessions)} /> : <Card className="vl-c5" title="Статус" icon={CreditCard}>
       <p className="vl-big">{free ? 'Без оплаты' : until ? (left >= 0 ? fmtDay(until) : 'Закончилось') : 'Нет оплаты'}</p>
       <p className="vl-mute">{free ? 'Тренер ведёт вас бесплатно.' : !until ? 'Как только тренер отметит оплату, здесь появится дата.' : left >= 0 ? `Ведение оплачено. ${left === 0 ? 'Сегодня последний день.' : `Осталось ${left} ${plural(left, 'день', 'дня', 'дней')}.`}` : `Оплаченный период закончился ${fmtDay(until)}. Напишите тренеру, чтобы продлить.`}</p>
-    </Card>
+    </Card>}
     <Card className="vl-c7" title="История"><ul className="vl-list">{payments.map(p => <li key={p.id}><span>{p.period_start && p.period_end ? `${fmtDay(p.period_start, { day: 'numeric', month: 'short' })} — ${fmtDay(p.period_end, { day: 'numeric', month: 'short' })}` : p.package_size ? `${p.package_size} ${plural(p.package_size, 'тренировка', 'тренировки', 'тренировок')}` : 'Ведение'}<small>{fmtDay(p.payment_date, { day: 'numeric', month: 'long', year: 'numeric' })}</small></span><b>{num(p.amount)} грн</b><em>{p.status === 'paid' ? 'оплачено' : p.status === 'overdue' ? 'просрочено' : 'ожидает'}</em></li>)}</ul>
       {!payments.length && <p className="vl-empty">Оплат пока нет.</p>}</Card>
   </div></div>
+}
+
+const trainings = n => `${n} ${plural(n, 'тренировка', 'тренировки', 'тренировок')}`
+function PackageCard({ bought, used, left, unpaid, free, low }) {
+  return <Card className="vl-c5" title={free ? 'Статус' : 'Осталось тренировок'} icon={CreditCard}>
+    <p className="vl-big">{free ? 'Без оплаты' : left}{!free && bought > 0 && <u>из {bought}</u>}</p>
+    {!free && bought > 0 && <Meter value={left / bought} label="Остаток тренировок" />}
+    {unpaid > 0 && <p className="vl-note"><b>Не оплачено: {trainings(unpaid)}.</b> Новая оплата сначала закроет их.</p>}
+    <p className="vl-mute">{free ? `Тренер занимается с вами бесплатно. Проведено: ${trainings(used)}.`
+      : !bought && !used ? 'Как только тренер отметит оплату, здесь появится остаток.'
+      : `Проведено всего: ${trainings(used)}.${low && !unpaid ? ' Пора продлить, напишите тренеру.' : ''}`}</p>
+  </Card>
 }

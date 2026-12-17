@@ -84,7 +84,8 @@ export default function ReportList({ clientId, mode = 'client', refreshKey = 0, 
         )}
       </div>
 
-      {trainer && (
+      {/* бот напоминает об отчётах только клиентам на ведении */}
+      {trainer && client?.client_type === 'online_coaching' && (
         <div style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 13, color: 'var(--text-secondary)', marginBottom: 14, flexWrap: 'wrap' }}>
           Напомнить в боте, если нет отчётов:
           <select className="form-select" style={{ width: 150, padding: '4px 8px' }} value={remind ?? ''} onChange={e => saveRemind(e.target.value)}>

@@ -4,7 +4,7 @@ import { Camera, CalendarCheck, Ruler, Scale, Trophy } from 'lucide-react'
 import { useCoaching, usePhotoUrls } from './store'
 import { Card } from './Shell'
 import { Line } from './charts'
-import { activeDays, addDays, diffDays, exerciseHistory, fmtDay, num, plural, records, today, weekStart } from './model'
+import { activeDays, addDays, diffDays, exerciseHistory, fmtDay, num, plural, programHistory, records, today, trainedDays, weekStart } from './model'
 
 const RANGES = [[30, '30 дней'], [90, '3 месяца'], [365, 'Год']]
 const sign = (v, d = 1) => `${v > 0 ? '+' : v < 0 ? '−' : ''}${num(Math.abs(v), d)}`
@@ -16,7 +16,8 @@ export default function ProgressPage() {
   const pts = (k, days) => c.daily.filter(d => d[k] != null && d.day >= addDays(now, -days)).map(d => ({ x: diffDays(d.day, now), y: d[k], title: fmtDay(d.day) }))
   const w = pts('weight', range), first = w[0]?.y, last = w[w.length - 1]?.y
   const goal = c.targets.weight
-  const history = useMemo(() => exerciseHistory(c.reports), [c.reports])
+  // В зале веса записывает тренер в программе, на ведении — сам клиент в отчётах
+  const history = useMemo(() => [...exerciseHistory(c.reports), ...(c.hasSessions ? programHistory(c.programs) : [])].sort((a, b) => (a.date < b.date ? -1 : 1)), [c.reports, c.programs, c.hasSessions])
   const recs = useMemo(() => records(history), [history])
   const [ex, setEx] = useState(null)
   const sel = recs.find(r => r.key === ex) || recs[0]
@@ -36,9 +37,9 @@ export default function ProgressPage() {
       </Card>
       <Card className="vl-c5" title="Рекорды" icon={Trophy} right={<small>лучший вес</small>}>
         {recs.length ? <ul className="vl-list pick">{recs.slice(0, 6).map(r => <li key={r.key}><button aria-pressed={r.key === sel.key} onClick={() => setEx(r.key)}><span>{r.name}<small>{fmtDay(r.date)}</small></span><b>{num(r.top, 2)} × {r.topReps}</b><em>{r.top > r.first ? `+${num(r.top - r.first, 2)} кг` : ''}</em></button></li>)}</ul>
-          : <p className="vl-empty">Рекорды появятся после первой тренировки из журнала.</p>}
+          : <p className="vl-empty">{c.hasSessions ? 'Рекорды появятся, когда тренер запишет рабочие веса и повторы.' : 'Рекорды появятся после первой тренировки из журнала.'}</p>}
       </Card>
-      <Card className="vl-c7" title={sel ? sel.name : 'Рост рабочих весов'} right={sel && <small>{sel.times} {plural(sel.times, 'тренировка', 'тренировки', 'тренировок')}</small>}><Line points={exPts} unit=" кг" height={320} /></Card>
+      <Card className="vl-c7" title={sel ? sel.name : 'Рост рабочих весов'} right={sel && <small>{sel.times} {c.hasSessions ? plural(sel.times, 'запись', 'записи', 'записей') : plural(sel.times, 'тренировка', 'тренировки', 'тренировок')}</small>}><Line points={exPts} unit=" кг" height={320} /></Card>
       <Heat />
       <Photos />
     </div>
@@ -49,11 +50,11 @@ export default function ProgressPage() {
 function Heat() {
   const c = useCoaching()
   const now = today(), start = addDays(weekStart(now), -11 * 7)
-  const days = activeDays(c.daily, c.reports)
+  const days = activeDays(c.daily, c.reports, c.sessions), trained = trainedDays(c.reports, c.sessions)
   const by = new Map(c.daily.map(d => [d.day, d]))
   const level = d => {
     if (!days.has(d)) return 0
-    const r = by.get(d) || {}, rep = c.reports.some(x => x.kind === 'workout' && x.report_date === d)
+    const r = by.get(d) || {}, rep = trained.has(d)
     return Math.min(4, 1 + (rep ? 2 : 0) + (r.kcal ? 1 : 0) + (r.steps >= c.targets.steps ? 1 : 0))
   }
   const list = Array.from({ length: 84 }, (_, i) => addDays(start, i)).filter(d => d <= now)

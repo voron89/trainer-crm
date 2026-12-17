@@ -1,7 +1,7 @@
 // src/coaching/Shell.js — каркас кабинета: меню, шапка, форма «Внести день»
 import { useEffect, useRef, useState } from 'react'
 import { NavLink, Link, useLocation } from 'react-router-dom'
-import { HeartPulse, LayoutGrid, Dumbbell, Salad, TrendingUp, MessageSquareText, CreditCard, Settings, Plus, Palette, Flame, X, Check, ChevronRight } from 'lucide-react'
+import { CalendarDays, HeartPulse, LayoutGrid, Dumbbell, Salad, TrendingUp, MessageSquareText, CreditCard, Settings, Plus, Palette, Flame, X, Check, ChevronRight } from 'lucide-react'
 import { ACCENTS, useCoaching } from './store'
 import { WD, activeDays, addDays, fmtDay, kcalFrom, plural, streak, toNum, today, weekStart, weekday } from './model'
 import './coaching.css'
@@ -11,11 +11,15 @@ const NAV = [
   { to: '/my-workouts', label: 'Тренировки', short: 'План', icon: Dumbbell },
   { to: '/my-nutrition', label: 'Питание', icon: Salad },
   { to: '/my-stats', label: 'Прогресс', icon: TrendingUp },
+  { to: '/my-schedule', label: 'Расписание', icon: CalendarDays, sessions: true },
   { to: '/my-reports', label: 'Отчёты', icon: MessageSquareText },
   { to: '/my-payments', label: 'Оплата', icon: CreditCard },
   { to: '/my-health', label: 'Здоровье', icon: HeartPulse },
   { to: '/settings', label: 'Профиль', icon: Settings },
 ]
+
+// Расписание есть только у тех, кто занимается с тренером по записи; в демо нет профиля
+const navFor = c => NAV.filter(n => !(c.demo && n.to === '/settings') && !(n.sessions && !c.hasSessions))
 
 export function Card({ title, icon: Icon, right, children, className = '', ...rest }) {
   return <section className={`vl-card ${className}`} {...rest}>
@@ -29,7 +33,7 @@ export default function Shell({ children }) {
   const { pathname } = useLocation()
   const main = useRef(null)
   useEffect(() => { window.scrollTo(0, 0) }, [pathname])
-  const nav = NAV.filter(n => !(c.demo && n.to === '/settings'))
+  const nav = navFor(c)
   const style = { '--acc': c.accent.a, '--acc2': c.accent.b, '--acc-ink': c.accent.ink }
   return (
     <div className="vl" style={style}>
@@ -52,7 +56,7 @@ export default function Shell({ children }) {
         {nav.slice(0, 2).map(tab)}
         <button onClick={() => c.openSheet()} className="vl-fab" aria-label="Внести данные за день"><Plus size={24} /></button>
         {nav.slice(2, 4).map(tab)}
-        <NavLink to="/my-more" className={['/my-reports', '/my-payments', '/my-health', '/settings'].includes(pathname) ? 'active' : undefined}><MessageSquareText size={21} /><span>Тренер</span></NavLink>
+        <NavLink to="/my-more" className={['/my-schedule', '/my-reports', '/my-payments', '/my-health', '/settings'].includes(pathname) ? 'active' : undefined}><MessageSquareText size={21} /><span>Тренер</span></NavLink>
       </nav>
       {c.sheet && <DaySheet key={c.sheet} day={c.sheet} />}
       <div className="vl-toast" role="status">{c.toast && <span><Check size={16} />{c.toast}</span>}</div>
@@ -70,15 +74,15 @@ export function MorePage() {
   const c = useCoaching()
   return <div className="vl-page">
     <h1>Тренер и аккаунт</h1>
-    <Card className="vl-more">{NAV.slice(4).filter(n => !(c.demo && n.to === '/settings')).map(({ to, label, icon: Icon }) =>
+    <Card className="vl-more">{navFor(c).slice(4).map(({ to, label, icon: Icon }) =>
       <Link key={to} to={to}><span className="vl-ico"><Icon size={17} /></span>{label}<ChevronRight size={17} /></Link>)}</Card>
     <Streak />
   </div>
 }
 
 export function Streak() {
-  const { daily, reports } = useCoaching()
-  const days = activeDays(daily, reports), n = streak(days), start = weekStart(today())
+  const { daily, reports, sessions } = useCoaching()
+  const days = activeDays(daily, reports, sessions), n = streak(days), start = weekStart(today())
   return <div className="vl-streak">
     <small>Серия без пропусков</small>
     <p><Flame size={20} /><b>{n}</b> {plural(n, 'день', 'дня', 'дней')}</p>

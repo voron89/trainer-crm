@@ -21,8 +21,8 @@ import ReportList from '../components/reports/ReportList'
 import DiaryPanel from '../components/clients/DiaryPanel'
 
 const TABS = [
-  { id: 'reports', label: 'Отчёты', coachingOnly: true },
-  { id: 'diary', label: 'Дневник', coachingOnly: true },
+  { id: 'reports', label: 'Отчёты' },
+  { id: 'diary', label: 'Дневник' },
   { id: 'programs', label: 'Программы' },
   { id: 'schedule', label: 'Расписание' },
   { id: 'payments', label: 'Оплаты' },
@@ -43,6 +43,8 @@ export default function ClientDetailPage() {
 
   const client = clients.find(c => c.id === id)
   const coaching = client?.client_type === 'online_coaching'
+  // На ведении главное — отчёты, в зале — программа; расписания на ведении нет
+  const tabs = coaching ? TABS.filter(t => t.id !== 'schedule') : [...TABS.slice(2), ...TABS.slice(0, 2)]
 
   // Онлайн-ведение открывается на отчётах, остальные — на программах
   useEffect(() => {
@@ -51,11 +53,10 @@ export default function ClientDetailPage() {
 
   // Счётчик непросмотренных отчётов на вкладке
   useEffect(() => {
-    if (!coaching) return
     supabase.from('client_reports').select('id', { count: 'exact', head: true })
       .eq('client_id', id).is('seen_at', null)
       .then(({ count }) => setUnseen(count || 0))
-  }, [id, coaching])
+  }, [id])
   const onUnseen = useCallback(n => setUnseen(n), [])
 
   if (loading) return <div className="loading-spinner"><div className="spinner" /></div>
@@ -163,7 +164,7 @@ export default function ClientDetailPage() {
 
       {/* Tabs */}
       <div className="tabs">
-        {TABS.filter(t => !(t.id === 'schedule' && coaching) && !(t.coachingOnly && !coaching)).map(t => (
+        {tabs.map(t => (
           <button key={t.id} className={`tab-btn ${activeTab === t.id ? 'active' : ''}`} onClick={() => setActiveTab(t.id)}>
             {t.label}
             {t.id === 'reports' && unseen > 0 && (
@@ -173,8 +174,8 @@ export default function ClientDetailPage() {
         ))}
       </div>
 
-      {activeTab === 'reports' && coaching && <ReportList clientId={id} mode="trainer" client={client} onUnseenChange={onUnseen} />}
-      {activeTab === 'diary' && coaching && <DiaryPanel clientId={id} />}
+      {activeTab === 'reports' && <ReportList clientId={id} mode="trainer" client={client} onUnseenChange={onUnseen} />}
+      {activeTab === 'diary' && <DiaryPanel clientId={id} />}
       {activeTab === 'programs' && <ProgramsTab clientId={id} />}
       {activeTab === 'schedule' && <ScheduleTab clientId={id} />}
       {activeTab === 'payments' && <PaymentsTab clientId={id} client={client} />}

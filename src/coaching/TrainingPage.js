@@ -1,40 +1,45 @@
 // src/coaching/TrainingPage.js — неделя, программа и живой журнал тренировки
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
-import { ArrowLeft, BarChart3, Check, ChevronDown, Dumbbell, Info, Play, Plus, Timer, Trash2 } from 'lucide-react'
+import { ArrowLeft, BarChart3, CalendarDays, Check, ChevronDown, Dumbbell, Info, Play, Plus, Timer, Trash2 } from 'lucide-react'
 import { ls, useCoaching } from './store'
 import { Card } from './Shell'
 import Body from './Body'
 import { Bars } from './charts'
-import { MODE_LABELS, MUSCLE_LABELS, WD, addDays, doneThisWeek, exerciseHistory, fmtDay, lastResult, nextInTurn, num, planSets, plural, sessionToText, toNum, today, weekStart, weeklyVolume, weekday, workoutMuscles } from './model'
+import { dayName } from './SchedulePage'
+import { MODE_LABELS, MUSCLE_LABELS, WD, addDays, doneThisWeek, exerciseHistory, fmtDay, lastResult, nextInTurn, nextSessions, num, packageBalance, planSets, plural, sessionDay, sessionTime, sessionToText, sessionWeek, toNum, today, trainedDays, weekStart, weeklyVolume, weekday, workoutMuscles } from './model'
 
 const kg = w => (Number(w) ? `${num(w, 2)} кг` : 'свой вес')
 const key = id => `vl-session-${id}`
 
 export default function TrainingPage() {
-  const { workouts, reports, client } = useCoaching()
+  const { workouts, reports, client, sessions, payments, hasSessions } = useCoaching()
   const now = today(), start = weekStart(now)
   const [open, setOpen] = useState(() => (workouts.find(w => w.day_of_week === weekday(now)) || workouts[0])?.id)
   const vol = useMemo(() => weeklyVolume(exerciseHistory(reports), 8, now), [reports, now])
-  const draft = ls.get(key(client.id))
+  const draft = ls.get(key(client.id)), next = nextSessions(sessions)[0]
   const cur = vol[7].value, prev = vol[6].value
-  const done = doneThisWeek(reports)
+  const { done, plan } = hasSessions ? sessionWeek(reports, sessions, now) : { done: doneThisWeek(reports), plan: workouts.length }
+  const trained = trainedDays(reports, sessions), b = packageBalance(client, payments, sessions)
   return <div className="vl-page">
     <h1>Тренировки</h1>
     {draft && <Link className="vl-resume" to="/my-session"><Timer size={18} /><span><b>Тренировка не закончена</b>{draft.name}</span>Продолжить</Link>}
     <div className="vl-grid">
-      <Card className="vl-c7" title="Эта неделя" right={<small>{done} из {workouts.length}</small>}>
+      <Card className="vl-c7" title="Эта неделя" right={<small>{done} из {plan}</small>}>
         <div className="vl-week">{[0, 1, 2, 3, 4, 5, 6].map(i => {
           const d = addDays(start, i), w = workouts.find(x => x.day_of_week === i + 1)
-          const ok = reports.some(r => r.kind === 'workout' && r.report_date === d)
-          return <button key={i} disabled={!w} className={`${d === now ? 'now' : ''} ${ok ? 'ok' : ''}`} onClick={() => setOpen(w.id)}>
-            <small>{WD[i + 1]}</small><b>{Number(d.slice(8))}</b><span>{ok ? <Check size={16} /> : w ? <Dumbbell size={16} /> : '·'}</span></button>
+          const ok = trained.has(d), s = sessions.find(x => x.status === 'planned' && sessionDay(x) === d)
+          return <button key={i} disabled={!w} className={`${d === now ? 'now' : ''} ${ok ? 'ok' : ''} ${s ? 'ses' : ''}`} onClick={() => setOpen(w.id)}>
+            <small>{WD[i + 1]}</small><b>{Number(d.slice(8))}</b><span>{ok ? <Check size={16} /> : s ? <em>{sessionTime(s)}</em> : w && !hasSessions ? <Dumbbell size={16} /> : '·'}</span></button>
         })}</div>
       </Card>
-      <Card className="vl-c5" title="Поднято за неделю" icon={BarChart3}>
+      {hasSessions && !vol.some(v => v.value) ? <Card className="vl-c5" title="Тренировки с тренером" icon={CalendarDays} right={<Link to="/my-schedule">Расписание</Link>}>
+        <p className="vl-big">{b.free ? b.used : b.left}<u>{b.free ? 'проведено' : 'осталось в пакете'}</u></p>
+        <p className="vl-mute">{next ? `Следующая: ${dayName(sessionDay(next)).toLowerCase()} в ${sessionTime(next)}.` : 'Следующая дата ещё не назначена.'}{b.unpaid ? ` Не оплачено: ${b.unpaid}.` : ''}</p>
+      </Card> : <Card className="vl-c5" title="Поднято за неделю" icon={BarChart3}>
         <p className="vl-big">{num(cur / 1000, 1)}<u>тонн</u>{prev > 0 && <em>прошлая {num(prev / 1000, 1)}</em>}</p>
         <Bars height={74} data={vol.map(v => ({ label: fmtDay(v.from, { day: 'numeric', month: 'numeric' }), title: `неделя с ${fmtDay(v.from)}`, value: v.value }))} fmt={v => num(v / 1000, 1)} unit=" т" />
-      </Card>
+      </Card>}
     </div>
     {!workouts.length && <Card><p className="vl-empty">Тренер ещё не назначил программу. Как только она появится, здесь будут дни, упражнения и рабочие веса.</p></Card>}
     {workouts.map(w => {
@@ -44,7 +49,7 @@ export default function TrainingPage() {
           <span className="vl-dow">{w.day_of_week ? WD[w.day_of_week] : <Dumbbell size={17} />}</span>
           <span><b>{w.name}</b><small>{w.exercises.length} {plural(w.exercises.length, 'упражнение', 'упражнения', 'упражнений')}{m.main.length ? ' · ' + m.main.map(x => MUSCLE_LABELS[x].toLowerCase()).join(', ') : ''}</small></span><ChevronDown size={18} /></button>
         {on && <div className="vl-day-in">
-          <div className="vl-day-body"><Body main={m.main} light={m.light} /><Link className="vl-btn" to={`/my-session?w=${w.id}`}><Play size={16} /> Начать тренировку</Link></div>
+          <div className="vl-day-body"><Body main={m.main} light={m.light} /><Link className="vl-btn" to={`/my-session?w=${w.id}`}><Play size={16} /> {hasSessions ? 'Записать самому' : 'Начать тренировку'}</Link></div>
           <ol>{w.exercises.map(ex => {
             const last = lastResult(reports, ex.name)
             return <li key={ex.id}><b>{ex.name}</b>

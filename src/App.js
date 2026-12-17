@@ -29,6 +29,7 @@ import TrainingPage, { SessionPage } from './coaching/TrainingPage'
 import NutritionPage from './coaching/NutritionPage'
 import HealthPage from './coaching/HealthPage'
 import ProgressPage from './coaching/ProgressPage'
+import ClientSchedule from './coaching/SchedulePage'
 import { PaymentsPage as CoachingPayments, ReportsPage as CoachingReports } from './coaching/CoachPages'
 import './styles/global.css'
 
@@ -49,10 +50,10 @@ function AppLayout({ children }) {
   )
 }
 
-// Клиенты на онлайн-ведении получают новый кабинет (src/coaching),
-// остальные — прежний экран из children
+// Кабинет клиента — src/coaching. Прежний экран из children остаётся тем,
+// чей аккаунт тренер ещё не привязал к карточке
 function ClientScreen({ page, children }) {
-  const { loading, isCoaching, error, reload } = useCoaching()
+  const { loading, client, error, reload } = useCoaching()
   if (loading) return <div className="loading-spinner"><div className="spinner" /></div>
   if (error) return (
     <AppLayout><div className="page-container"><div className="empty-state">
@@ -60,7 +61,7 @@ function ClientScreen({ page, children }) {
       <button className="btn btn-primary" onClick={reload}>Повторить</button>
     </div></div></AppLayout>
   )
-  return isCoaching ? <CoachingShell>{page}</CoachingShell> : children
+  return client ? <CoachingShell>{page}</CoachingShell> : children
 }
 
 const toPlan = <Navigate to="/my-workouts" replace />
@@ -176,7 +177,7 @@ function Shell() {
         } />
         <Route path="/my-schedule" element={
           <PrivateRoute allowRoles={['client']}>
-            <AppLayout><ClientPortalPage tab="schedule" /></AppLayout>
+            <ClientScreen page={<ClientSchedule />}><AppLayout><ClientPortalPage tab="schedule" /></AppLayout></ClientScreen>
           </PrivateRoute>
         } />
         <Route path="/my-stats" element={

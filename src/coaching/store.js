@@ -1,8 +1,8 @@
 // src/coaching/store.js
 //
-// Данные кабинета онлайн-ведения: одна загрузка на сессию, дальше экраны
+// Данные кабинета клиента: одна загрузка на сессию, дальше экраны
 // читают общий контекст. В демо вместо Supabase подставляется demoApi.
-import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react'
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react'
 import { supabase } from '../lib/supabase'
 import { uploadReportPhotos, signedUrls, pingReports, REPORTS_BUCKET } from '../lib/reports'
 import { useAuth } from '../hooks/useAuth'
@@ -22,17 +22,18 @@ const liveApi = {
     return rows?.[0] ?? null
   },
   async load(id) {
-    const [programs, reports, payments, daily, targets, health] = await Promise.all([
-      supabase.from('training_programs').select('*, workouts(*, exercises(*, exercise_sets(*)))').eq('client_id', id).eq('is_active', true),
+    const [programs, reports, payments, daily, targets, health, sessions] = await Promise.all([
+      supabase.from('training_programs').select('*, workouts(*, exercises(*, exercise_sets(*)))').eq('client_id', id),
       supabase.from('client_reports').select('*').eq('client_id', id).order('report_date', { ascending: false }).order('created_at', { ascending: false }).limit(300),
       supabase.from('payments').select('*').eq('client_id', id).order('payment_date', { ascending: false }),
       supabase.from('client_daily').select('*').eq('client_id', id).gte('day', addDays(today(), -365)).order('day'),
       supabase.from('client_targets').select('*').eq('client_id', id).maybeSingle(),
       supabase.from('client_health_links').select('created_at, last_sync_at').eq('client_id', id).maybeSingle(),
+      supabase.from('schedule').select('id, scheduled_at, duration_minutes, status, client_response').eq('client_id', id).order('scheduled_at', { ascending: false }),
     ])
     const dailyReady = !noTable(daily.error) && !noTable(targets.error)
     return {
-      programs: check(programs) || [], reports: check(reports) || [], payments: check(payments) || [],
+      programs: check(programs) || [], reports: check(reports) || [], payments: check(payments) || [], sessions: check(sessions) || [],
       daily: dailyReady ? check(daily) || [] : [], targets: dailyReady ? check(targets) : null, dailyReady,
       // подключение «Здоровья» — необязательная часть: его сбой не должен ронять кабинет
       health: health.data || null, healthReady: dailyReady && !health.error,
@@ -91,7 +92,7 @@ export function LiveCoachingProvider({ children }) {
   return <CoachingProvider api={liveApi} profile={profile?.role === 'client' ? profile : null}>{children}</CoachingProvider>
 }
 
-const EMPTY = { programs: [], reports: [], payments: [], daily: [], targets: null, dailyReady: true, health: null, healthReady: true }
+const EMPTY = { programs: [], reports: [], payments: [], sessions: [], daily: [], targets: null, dailyReady: true, health: null, healthReady: true }
 
 export function CoachingProvider({ api, profile, children }) {
   const [client, setClient] = useState(undefined)
@@ -102,19 +103,28 @@ export function CoachingProvider({ api, profile, children }) {
   const [toast, setToast] = useState('')
   const profileId = profile?.id
 
-  const load = useCallback(async () => {
-    setError('')
+  const loadedAt = useRef(0)
+  const load = useCallback(async quiet => {
+    if (quiet !== true) setError('')
     try {
       const c = await api.findClient(profileId)
-      if (c?.client_type === 'online_coaching') setData({ ...EMPTY, ...(await api.load(c.id)) })
-      setClient(c)
-    } catch (e) { setError(e.message || String(e)) }
+      if (c) setData({ ...EMPTY, ...(await api.load(c.id)) })
+      setClient(c); loadedAt.current = Date.now()
+    } catch (e) { if (quiet !== true) setError(e.message || String(e)) }
   }, [api, profileId])
 
   useEffect(() => {
     setClient(undefined); setData(null)
     if (profileId) load()
   }, [profileId, load])
+
+  // Кабинет могли оставить открытым на дни, а расписание меняется:
+  // вернулись к нему — тихо обновляем, но не чаще раза в 5 минут
+  useEffect(() => {
+    const on = () => { if (document.visibilityState === 'visible' && loadedAt.current && Date.now() - loadedAt.current > 3e5) { loadedAt.current = Date.now(); load(true) } }
+    document.addEventListener('visibilitychange', on)
+    return () => document.removeEventListener('visibilitychange', on)
+  }, [load])
 
   useEffect(() => {
     if (!toast) return
@@ -165,10 +175,11 @@ export function CoachingProvider({ api, profile, children }) {
   const accent = ACCENTS.find(a => a.id === accentId) || ACCENTS[0]
   const value = {
     profile, client, error, reload: load,
-    isCoaching: client?.client_type === 'online_coaching',
+    // зал и онлайн-тренировки: занятия по расписанию и пакеты; на ведении — помесячная оплата
+    hasSessions: Boolean(client) && client.client_type !== 'online_coaching',
     loading: Boolean(profileId) && client === undefined && !error,
     ...(data || EMPTY),
-    workouts: useMemo(() => allWorkouts(data?.programs || []), [data?.programs]),
+    workouts: useMemo(() => allWorkouts((data?.programs || []).filter(p => p.is_active)), [data?.programs]),
     targets: useMemo(() => {
       const t = { ...DEFAULT_TARGETS }
       Object.entries(data?.targets || {}).forEach(([k, v]) => { if (v != null) t[k] = v })

@@ -1,11 +1,12 @@
 // src/coaching/HomePage.js — главная: всё за сегодня на одном экране
 import { Link } from 'react-router-dom'
-import { Activity, Beef, ChevronRight, Dumbbell, Footprints, MessageSquareText, Moon, Play, Salad, Scale, Zap } from 'lucide-react'
+import { Activity, Beef, CalendarDays, ChevronRight, Dumbbell, Footprints, MessageSquareText, Moon, Play, Salad, Scale, Zap } from 'lucide-react'
 import { useCoaching } from './store'
 import { Card } from './Shell'
 import Body from './Body'
 import { Bars, Donut, Line, Meter, Rings } from './charts'
-import { MUSCLE_LABELS, WD, addDays, diffDays, doneThisWeek, fmtDay, nextInTurn, num, plural, today, upcoming, weekday, workoutMuscles } from './model'
+import { dayName } from './SchedulePage'
+import { MUSCLE_LABELS, WD, addDays, diffDays, doneThisWeek, fmtDay, nextInTurn, nextSessions, num, packageBalance, plural, sessionDay, sessionTime, sessionWeek, today, trainedDays, upcoming, weekday, workoutMuscles } from './model'
 
 // Цвета БЖУ постоянные: не меняются вместе с цветом кабинета
 export const MACROS = [
@@ -20,12 +21,17 @@ export default function HomePage() {
   const byDay = new Map(c.daily.map(d => [d.day, d]))
   const t = byDay.get(now) || {}
   const lastOf = k => [...c.daily].reverse().find(d => d[k] != null)
-  const next = upcoming(c.workouts, c.reports, now, 4)
-  const hero = next[0]?.workout || nextInTurn(c.workouts, c.reports)
+  // По расписанию тренер решает на месте, что делать: день программы показываем,
+  // только если он закреплён за этим днём недели
+  const next = c.hasSessions
+    ? nextSessions(c.sessions).slice(0, 4).map(session => { const day = sessionDay(session); return { day, session, workout: c.workouts.find(w => w.day_of_week === weekday(day)) } })
+    : upcoming(c.workouts, c.reports, now, 4)
+  const hero = c.hasSessions ? next[0]?.workout : next[0]?.workout || nextInTurn(c.workouts, c.reports)
   const m = workoutMuscles(hero)
   const isToday = next[0]?.day === now
-  const doneToday = c.reports.some(r => r.kind === 'workout' && r.report_date === now)
-  const done = doneThisWeek(c.reports), plan = c.workouts.length
+  const doneToday = trainedDays(c.reports, c.sessions).has(now) && !(c.hasSessions && isToday)
+  const { done, plan } = c.hasSessions ? sessionWeek(c.reports, c.sessions, now) : { done: doneThisWeek(c.reports), plan: c.workouts.length }
+  const pack = packageBalance(c.client, c.payments, c.sessions)
   const hour = new Date().getHours()
   const hi = hour < 5 ? 'Доброй ночи' : hour < 12 ? 'Доброе утро' : hour < 18 ? 'Добрый день' : 'Добрый вечер'
   const name = (c.client.full_name || c.profile?.full_name || '').split(' ')[0]
@@ -44,18 +50,20 @@ export default function HomePage() {
       <section className="vl-card vl-hero">
         <div className="vl-hero-txt">
           <p>{hi}, {name}</p>
-          <h1>{hero ? (doneToday ? 'Тренировка сделана' : isToday ? 'Сегодня тренировка' : 'Следующая тренировка') : 'Ваш кабинет готов'}</h1>
-          {hero ? <p className="vl-hero-sub">{hero.name}<br />{!isToday && next[0] ? `${fmtDay(next[0].day, { weekday: 'long' })}, ` : ''}{hero.exercises.length} {plural(hero.exercises.length, 'упражнение', 'упражнения', 'упражнений')}</p>
+          <h1>{hero || next[0] ? (doneToday ? 'Тренировка сделана' : isToday ? 'Сегодня тренировка' : 'Следующая тренировка') : doneToday ? 'Тренировка сделана' : 'Ваш кабинет готов'}</h1>
+          {c.hasSessions ? <p className="vl-hero-sub">{next[0] ? <>{dayName(next[0].day)}, {sessionTime(next[0].session)}{hero && <><br />{hero.name}</>}</> : 'Следующая дата ещё не назначена. Договоритесь с тренером, и она появится здесь.'}</p>
+            : hero ? <p className="vl-hero-sub">{hero.name}<br />{!isToday && next[0] ? `${fmtDay(next[0].day, { weekday: 'long' })}, ` : ''}{hero.exercises.length} {plural(hero.exercises.length, 'упражнение', 'упражнения', 'упражнений')}</p>
             : <p className="vl-hero-sub">Тренер готовит программу. Пока можно вносить питание, сон и вес.</p>}
-          {hero && <Link className="vl-btn" to={`/my-session?w=${hero.id}`}><Play size={16} /> {isToday || !next[0] ? 'Начать' : 'Начать сейчас'}</Link>}
+          {c.hasSessions ? <Link className="vl-btn" to="/my-schedule"><CalendarDays size={16} /> Расписание</Link> : hero && <Link className="vl-btn" to={`/my-session?w=${hero.id}`}><Play size={16} /> {isToday || !next[0] ? 'Начать' : 'Начать сейчас'}</Link>}
           <div className="vl-vitals">
+            {c.hasSessions && <Vital icon={CalendarDays} label="Осталось" value={pack.free ? '∞' : pack.left} unit="трен." note={pack.unpaid ? `не оплачено ${pack.unpaid}` : pack.free ? 'без оплаты' : pack.low ? 'пора продлить' : 'в пакете'} />}
             <Vital icon={Scale} label="Вес" value={num(weight?.weight, 1)} unit="кг" note={weight ? (weight.day === now ? 'сегодня' : fmtDay(weight.day, { day: 'numeric', month: 'short' })) : 'нет записи'} />
-            <Vital icon={Zap} label="Энергия" value={t.energy ?? '—'} unit="из 5" note={t.energy ? ['без сил', 'слабо', 'норма', 'бодро', 'отлично'][t.energy - 1] : 'не внесено'} />
+            {!c.hasSessions && <Vital icon={Zap} label="Энергия" value={t.energy ?? '—'} unit="из 5" note={t.energy ? ['без сил', 'слабо', 'норма', 'бодро', 'отлично'][t.energy - 1] : 'не внесено'} />}
             <Vital icon={Moon} label="Сон" value={num(sleep?.sleep_h, 1)} unit="ч" note={sleep ? (sleep.sleep_h >= T.sleep_h ? 'выспались' : sleep.sleep_h >= T.sleep_h - 1.5 ? 'почти норма' : 'маловато') : 'нет записи'} />
           </div>
         </div>
         <div className="vl-hero-body">
-          <Body main={m.main} light={m.light} label={`Работают: ${m.main.map(x => MUSCLE_LABELS[x]).join(', ') || 'всё тело'}`} />
+          <Body main={m.main} light={m.light} label={c.hasSessions && !hero ? 'Силуэт тела' : `Работают: ${m.main.map(x => MUSCLE_LABELS[x]).join(', ') || 'всё тело'}`} />
           {m.main.length > 0 && <p>{m.main.slice(0, 3).map(x => MUSCLE_LABELS[x]).join(' · ')}</p>}
         </div>
       </section>
@@ -84,11 +92,13 @@ export default function HomePage() {
         <Line points={weights} unit=" кг" goal={T.weight} height={146} />
       </Card>
 
-      <Card title="Ближайшие тренировки" icon={Dumbbell} className="vl-c4" right={<Link to="/my-workouts">Вся неделя</Link>}>
-        {next.length ? <ul className="vl-next">{next.map(({ day, workout }, i) => <li key={i}><Link to={`/my-session?w=${workout.id}`}>
+      <Card title="Ближайшие тренировки" icon={Dumbbell} className="vl-c4" right={c.hasSessions ? <Link to="/my-schedule">Всё</Link> : <Link to="/my-workouts">Вся неделя</Link>}>
+        {next.length ? <ul className="vl-next">{next.map(({ day, workout, session }, i) => session ? <li key={session.id}><Link to="/my-schedule">
+          <span className="vl-ico"><CalendarDays size={16} /></span><span><b>{dayName(day)}</b><small>{workout?.name || `${session.duration_minutes} мин`}</small></span><em>{sessionTime(session)}</em></Link></li>
+          : <li key={i}><Link to={`/my-session?w=${workout.id}`}>
           <span className="vl-ico"><Dumbbell size={16} /></span><span><b>{workout.name}</b><small>{workout.exercises.length} {plural(workout.exercises.length, 'упражнение', 'упражнения', 'упражнений')}</small></span>
           <em>{day === now ? 'Сегодня' : day === addDays(now, 1) ? 'Завтра' : fmtDay(day, { weekday: 'short', day: 'numeric' })}</em></Link></li>)}</ul>
-          : <p className="vl-empty">Дни недели появятся, когда тренер назначит программу.</p>}
+          : <p className="vl-empty">{c.hasSessions ? 'В расписании пока пусто.' : 'Дни недели появятся, когда тренер назначит программу.'}</p>}
       </Card>
 
       <Card title="Шаги за день" icon={Footprints} className="vl-c5">

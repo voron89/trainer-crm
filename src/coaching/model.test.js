@@ -1,6 +1,6 @@
 // Журнал тренировки должен читаться теми же правилами, что и отчёты в CRM и боте
 import { parseReport, exerciseSummary } from '../lib/parseReport'
-import { musclesOf, planSets, records, exerciseHistory, sessionToText, streak, toNum, upcoming, weekStart, weekday, lastResult, nextInTurn, paidUntil } from './model'
+import { musclesOf, planSets, records, exerciseHistory, sessionToText, streak, toNum, upcoming, weekStart, weekday, lastResult, nextInTurn, paidUntil, activeDays, nextSessions, packageBalance, programHistory, sessionWeek } from './model'
 
 const set = (mode, weight, reps, done = true) => ({ mode, weight, reps, done })
 
@@ -79,4 +79,38 @@ test('без дней недели тренировки идут по кругу
   expect(nextInTurn(w, after('Верх')).name).toBe('День 2. Ноги')
   expect(nextInTurn(w, after('День 2. Ноги')).name).toBe('Спина')
   expect(nextInTurn(w, after('Спина')).name).toBe('Верх')
+})
+
+// ── клиенты зала ──
+const ses = (at, status, duration_minutes = 60) => ({ id: at + status, scheduled_at: at, status, duration_minutes })
+
+test('ближайшая тренировка — самая ранняя, а не самая дальняя', () => {
+  const now = new Date('2026-12-17T12:00:00').getTime()
+  const list = [ses('2026-12-25T10:00:00', 'planned'), ses('2026-12-19T10:00:00', 'planned'), ses('2026-12-18T10:00:00', 'cancelled'), ses('2026-12-17T11:30:00', 'planned'), ses('2026-12-17T10:00:00', 'planned')]
+  expect(nextSessions(list, now).map(s => s.scheduled_at)).toEqual(['2026-12-17T11:30:00', '2026-12-19T10:00:00', '2026-12-25T10:00:00'])
+})
+
+test('остаток пакета, долг и клиент без оплаты', () => {
+  const pays = [{ status: 'paid', package_size: 8 }, { status: 'pending', package_size: 8 }, { status: 'paid', package_size: null }]
+  const done = n => Array.from({ length: n }, (_, i) => ses(`2026-11-${10 + i}T10:00:00`, 'completed')).concat(ses('2026-11-01T10:00:00', 'missed'))
+  expect(packageBalance({}, pays, done(5))).toEqual({ bought: 8, used: 5, left: 3, unpaid: 0, free: false, low: false })
+  expect(packageBalance({}, pays, done(10))).toMatchObject({ left: 0, unpaid: 2, low: true })
+  expect(packageBalance({ free_of_charge: true }, [], done(3))).toMatchObject({ unpaid: 0, free: true, low: false })
+})
+
+test('неделя и серия считают тренировки из расписания', () => {
+  const list = [ses('2026-12-14T10:00:00', 'completed'), ses('2026-12-16T10:00:00', 'missed'), ses('2026-12-18T10:00:00', 'planned'), ses('2026-12-19T10:00:00', 'cancelled'), ses('2026-12-07T10:00:00', 'completed')]
+  expect(sessionWeek([], list, '2026-12-17')).toEqual({ done: 1, plan: 3 })
+  expect(sessionWeek([{ kind: 'workout', report_date: '2026-12-14' }], list, '2026-12-17').done).toBe(1)
+  expect([...activeDays([], [], list)].sort()).toEqual(['2026-12-07', '2026-12-14'])
+})
+
+test('рекорды из весов, которые тренер записал в программу', () => {
+  const s = (planned_weight, actual_reps_log, created_at, set_type = 'failure') => ({ planned_weight, actual_reps_log, created_at, set_type })
+  const programs = [{ workouts: [{ exercises: [{ name: 'Жим лёжа', exercise_sets: [
+    s(40, [10, 9], '2026-11-01T10:00:00'), s(45, [8], '2026-12-01T10:00:00'), s(42.5, [9], '2026-12-01T10:05:00'), s(20, [15], '2026-12-01T10:00:00', 'warmup'), s(50, [], '2026-12-10T10:00:00'),
+  ] }] }] }]
+  const h = programHistory(programs)
+  expect(h.map(x => [x.date, x.top, x.topReps])).toEqual([['2026-11-01', 40, 10], ['2026-12-01', 45, 8]])
+  expect(records(h)[0]).toMatchObject({ top: 45, first: 40, times: 2 })
 })

@@ -1,6 +1,6 @@
 // src/coaching/demo.js
 //
-// Демо кабинета без сервера: выдуманная клиентка, данные только в памяти.
+// Демо кабинета без сервера: выдуманные клиенты (ведение и зал), данные только в памяти.
 // Включается сборкой с REACT_APP_DEMO=1, в рабочую сборку не попадает.
 import { MemoryRouter, Navigate, Route, Routes } from 'react-router-dom'
 import '../styles/global.css'
@@ -11,6 +11,7 @@ import TrainingPage, { SessionPage } from './TrainingPage'
 import NutritionPage from './NutritionPage'
 import HealthPage from './HealthPage'
 import ProgressPage from './ProgressPage'
+import SchedulePage from './SchedulePage'
 import { PaymentsPage, ReportsPage } from './CoachPages'
 import { addDays, sessionToText, today, weekday } from './model'
 
@@ -106,12 +107,21 @@ const sorted = () => [...reports].sort((a, b) => (a.created_at < b.created_at ? 
 const wait = v => new Promise(r => setTimeout(() => r(v), 250))
 const period = (from, to) => ({ period_start: addDays(now, from), period_end: addDays(now, to), payment_date: addDays(now, from), status: 'paid', amount: 4000 })
 let healthLink = { created_at: addDays(now, -20), last_sync_at: new Date(Date.now() - 40 * 60e3).toISOString() }
+// Клиент зала: расписание, пакет и веса, которые тренер записал в программу
+let gym = false
+const at2 = (ago, h) => { const d = new Date(Date.now() - ago * 864e5); d.setHours(h, 0, 0, 0); return d.toISOString() }
+const sessions = [
+  ...[-1, -3, -6].map((ago, i) => ({ id: `n${i}`, scheduled_at: at2(ago, 18), duration_minutes: 60, status: 'planned', client_response: i ? null : 'confirmed' })),
+  ...[1, 4, 6, 8, 11, 13, 15, 18, 20].map((ago, i) => ({ id: `d${i}`, scheduled_at: at2(ago, 18), duration_minutes: 60, status: i === 4 ? 'missed' : 'completed' })),
+]
+const gymPrograms = programs.map(p => ({ ...p, workouts: p.workouts.map(w => ({ ...w, exercises: w.exercises.map(ex => ({ ...ex, exercise_sets: ex.exercise_sets.flatMap(s => (s.set_type !== 'failure' || s.set_number !== 1 ? [{ ...s, set_number: s.set_number + 1 }]
+  : [3, 2, 1, 0].map(k => ({ ...s, id: `${s.id}k${k}`, is_active: k === 0, planned_weight: Math.round(s.planned_weight * (1 - 0.06 * k) * 2) / 2, actual_reps_log: [s.planned_reps, s.planned_reps - 1], created_at: at2(5 + k * 14, 18) })))) })) })) }))
 const demoApi = {
   demo: true,
-  findClient: async () => ({ id: ID, full_name: 'Марина Пример', client_type: 'online_coaching' }),
+  findClient: async () => ({ id: ID, full_name: 'Марина Пример', client_type: gym ? 'gym' : 'online_coaching' }),
   load: async () => ({
-    programs, reports: sorted(), daily, dailyReady: true, health: healthLink, healthReady: true,
-    payments: [{ id: 1, ...period(-12, 18) }, { id: 2, ...period(-42, -13) }, { id: 3, ...period(-72, -43) }],
+    programs: gym ? gymPrograms : programs, reports: sorted().filter(r => !gym || r.kind !== 'workout'), sessions: gym ? sessions : [], daily, dailyReady: true, health: healthLink, healthReady: true,
+    payments: gym ? [{ id: 1, package_size: 12, amount: 6000, status: 'paid', payment_date: addDays(now, -21) }] : [{ id: 1, ...period(-12, 18) }, { id: 2, ...period(-42, -13) }, { id: 3, ...period(-72, -43) }],
     targets: { kcal: 1750, protein: 120, fat: 58, carbs: 187, water_ml: 2000, steps: 9000, sleep_h: 8, weight: 64 },
   }),
   reports: async () => sorted(),
@@ -134,10 +144,11 @@ const PROFILE = { id: 'demo', role: 'client', full_name: 'Марина Прим�
 function Screens() {
   const c = useCoaching()
   if (!c.client) return null
-  return <Shell><Routes>
+  const pick = v => { gym = v; c.reload() }
+  return <Shell><div className="vl-seg vl-demo-kind" role="group" aria-label="Чей кабинет показать">{[[false, 'Онлайн-ведение'], [true, 'Клиент зала']].map(([v, l]) => <button key={l} aria-pressed={c.hasSessions === v} onClick={() => pick(v)}>{l}</button>)}</div><Routes>
     <Route path="/my-home" element={<HomePage />} /><Route path="/my-workouts" element={<TrainingPage />} /><Route path="/my-session" element={<SessionPage />} />
     <Route path="/my-nutrition" element={<NutritionPage />} /><Route path="/my-stats" element={<ProgressPage />} /><Route path="/my-reports" element={<ReportsPage />} />
-    <Route path="/my-payments" element={<PaymentsPage />} /><Route path="/my-health" element={<HealthPage />} /><Route path="/my-more" element={<MorePage />} /><Route path="*" element={<Navigate to="/my-home" replace />} />
+    <Route path="/my-schedule" element={<SchedulePage />} /><Route path="/my-payments" element={<PaymentsPage />} /><Route path="/my-health" element={<HealthPage />} /><Route path="/my-more" element={<MorePage />} /><Route path="*" element={<Navigate to="/my-home" replace />} />
   </Routes></Shell>
 }
 export default function DemoApp() {

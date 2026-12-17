@@ -1,6 +1,6 @@
 // src/coaching/model.js
 //
-// Чистая логика кабинета онлайн-ведения: даты, программа, мышцы, подсчёты по
+// Чистая логика кабинета клиента: даты, программа, мышцы, подсчёты по
 // отчётам. Без запросов и React — поэтому одинаково работает и в демо.
 import { parseReport, exerciseSummary, normName } from '../lib/parseReport'
 
@@ -203,8 +203,8 @@ export function doneThisWeek(reports, now = today()) {
 
 // Дни, когда клиент хоть что-то внёс, и серия подряд.
 // Сегодня ещё не закончилось — пустое «сегодня» серию не обрывает.
-export function activeDays(daily, reports) {
-  const set = new Set(reports.map(r => r.report_date))
+export function activeDays(daily, reports, sessions = []) {
+  const set = new Set([...reports.map(r => r.report_date), ...trainedDays([], sessions)])
   daily.forEach(d => { if (Object.entries(d).some(([k, v]) => !['client_id', 'day', 'updated_at', 'created_at'].includes(k) && v != null && !(Array.isArray(v) && !v.length))) set.add(d.day) })
   return set
 }
@@ -219,3 +219,49 @@ export const paidUntil = payments => payments.filter(p => p.status === 'paid' &&
 
 export const kcalFrom = d => (d && (d.protein != null || d.fat != null || d.carbs != null))
   ? Math.round((d.protein || 0) * 4 + (d.carbs || 0) * 4 + (d.fat || 0) * 9) : null
+
+// ── Тренировки по расписанию (зал и онлайн-тренировки) ──────
+// День и время — по часам телефона клиента, как и раньше в кабинете
+export const sessionDay = s => new Date(s.scheduled_at).toLocaleDateString('en-CA')
+export const sessionTime = s => new Date(s.scheduled_at).toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' })
+
+// Ближайшие по порядку; та, что идёт прямо сейчас, ещё считается
+export const nextSessions = (sessions, now = Date.now()) => sessions
+  .filter(s => s.status === 'planned' && new Date(s.scheduled_at).getTime() + (s.duration_minutes || 60) * 6e4 > now)
+  .sort((a, b) => new Date(a.scheduled_at) - new Date(b.scheduled_at))
+
+// Дни, когда клиент тренировался: с тренером или сам по журналу
+export const trainedDays = (reports, sessions) => new Set([
+  ...reports.filter(r => r.kind === 'workout').map(r => r.report_date),
+  ...sessions.filter(s => s.status === 'completed').map(sessionDay),
+])
+
+// Неделя клиента с расписанием: сделано и всего
+export function sessionWeek(reports, sessions, now = today()) {
+  const from = weekStart(now), to = addDays(from, 6), inWeek = d => d >= from && d <= to
+  const done = [...trainedDays(reports, sessions)].filter(inWeek).length
+  return { done, plan: Math.max(done, sessions.filter(s => s.status !== 'cancelled' && inWeek(sessionDay(s))).length) }
+}
+
+// Остаток пакета — по тем же правилам, что client_session_balance в базе
+export function packageBalance(client, payments, sessions) {
+  const bought = payments.filter(p => p.status === 'paid').reduce((a, p) => a + (p.package_size || 0), 0)
+  const used = sessions.filter(s => s.status === 'completed').length
+  const free = Boolean(client?.free_of_charge)
+  const left = Math.max(0, bought - used), unpaid = free ? 0 : Math.max(0, used - bought)
+  return { bought, used, left, unpaid, free, low: !free && left <= 2 }
+}
+
+// Рабочие веса, которые тренер записал в программу: по дню и упражнению
+export function programHistory(programs) {
+  const map = new Map()
+  programs.forEach(p => (p.workouts || []).forEach(w => (w.exercises || []).forEach(ex => (ex.exercise_sets || []).forEach(s => {
+    const weight = Number(s.planned_weight), log = s.actual_reps_log || []
+    if (s.set_type === 'warmup' || !weight || !log.length || !s.created_at) return
+    const date = new Date(s.created_at).toLocaleDateString('en-CA'), name = normName(ex.name), id = `${date} ${name}`
+    const old = map.get(id), reps = Math.max(...log)
+    const best = !old || weight > old.top || (weight === old.top && reps > old.topReps)
+    map.set(id, { date, key: name, name: ex.name, top: best ? weight : old.top, topReps: best ? reps : old.topReps, volume: (old?.volume || 0) + weight * log.reduce((a, b) => a + b, 0) })
+  }))))
+  return [...map.values()]
+}

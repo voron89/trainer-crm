@@ -1,4 +1,4 @@
-/* Кабинет онлайн-ведения. Всё под .vl — остальную CRM не затрагивает. */
+/* Кабинет клиента. Всё под .vl — остальную CRM не затрагивает. */
 @import url('https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700;800&display=swap');
 
 .vl {
@@ -72,6 +72,8 @@
 .vl-pop > div { display: flex; gap: 8px; margin-top: 10px }
 .vl-pop button { width: 36px; height: 36px; border-radius: 50%; display: grid; place-items: center }
 
+/* в демо — переключатель между двумя видами кабинета */
+.vl-demo-kind { max-width: 1320px; margin: 0 auto 16px; width: fit-content }
 .vl-demo { max-width: 1320px; margin: 18px auto 0; font-size: 13px; color: var(--ink2) }
 
 /* ── главная ── */
@@ -205,3 +207,9 @@
 .vl-health-note { display: flex; gap: 10px; font-size: 13px; color: var(--ink2); border-top: 1px solid var(--line); padding-top: 14px } .vl-health-note svg { flex: none; color: var(--acc2) }
 .vl-row-btns { display: flex; align-items: center; gap: 14px }
 .vl-details summary { cursor: pointer; min-height: 44px; display: flex; align-items: center; color: var(--acc2); font-weight: 700; font-size: 14px } .vl-details[open] summary { margin-bottom: 12px }
+
+/* ── расписание ── */
+.vl-sched b { font-size: 20px }
+.vl .vl-list [data-s] { color: var(--ink2) } .vl .vl-list [data-s=completed] { color: var(--acc2) } .vl .vl-list [data-s=missed] { color: #FF9C9C }
+.vl-card > .vl-meter { flex: none }
+.vl-week em { font-style: normal; font-size: 12.5px; font-weight: 700; color: var(--acc2) } .vl .vl-week button:disabled:is(.ok, .ses) { opacity: 1 }
