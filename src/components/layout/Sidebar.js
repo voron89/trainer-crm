@@ -102,7 +102,7 @@ export default function Sidebar() {
   if (isMobile) {
     // ── BOTTOM NAV (мобиле) ────────────────────────────────
     return (
-      <nav style={{
+      <nav className="mobile-nav" style={{
         position: 'fixed', bottom: 0, left: 0, right: 0,
         background: 'var(--bg-secondary)',
         borderTop: '1px solid var(--border)',

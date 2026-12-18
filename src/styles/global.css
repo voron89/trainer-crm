@@ -683,6 +683,7 @@ input, select, textarea {
   .modal {
     border-radius: 16px 16px 0 0;
     max-height: 90vh;
+    max-height: 90dvh;
     width: 100%;
     max-width: 100%;
     padding: 20px 16px;
@@ -1105,3 +1106,7 @@ button, a {
     height: 22px !important;
   }
 }
+
+/* Окно поверх страницы: нижнее меню прячем, иначе на iPhone оно
+   ложится поверх окна и закрывает кнопки внизу */
+body:has(.modal-overlay, .ch-zoom) .mobile-nav { display: none !important; }
