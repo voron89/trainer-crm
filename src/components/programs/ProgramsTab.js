@@ -12,10 +12,12 @@ import { CSS } from '@dnd-kit/utilities'
 import { usePrograms } from '../../hooks/usePrograms'
 import {
   Plus, ChevronDown, ChevronUp, Trash2, Dumbbell,
-  Edit2, Check, X, Upload, Save, GripVertical
+  Edit2, Check, X, Upload, Save, GripVertical, Play
 } from 'lucide-react'
 import { DAY_LABELS } from '../../types'
 import TextImport from './TextImport'
+import TrainerSession from './TrainerSession'
+import './session.css'
 
 const SET_TYPE_LABELS = { warmup: 'Разминка', failure: 'Отказ', near_failure: 'Около отказа' }
 const SET_TYPE_COLORS = { warmup: '#6b7280', failure: '#E84A1A', near_failure: '#f59e0b' }
@@ -87,7 +89,9 @@ function SetRow({ set, onDelete, onUpdateWeight, onUpdateReps, onUpdateType, exe
   const [setType, setSetType] = useState(set.set_type)
   const [editingReps, setEditingReps] = useState(false)
   const [newRep, setNewRep] = useState('')
+  const [allReps, setAllReps] = useState(false)
   const repsLog = set.actual_reps_log || []
+  const hidden = allReps ? 0 : Math.max(0, repsLog.length - 4)
 
   async function handleSave() {
     if (setType !== set.set_type) await onUpdateType(set.id, setType)
@@ -133,7 +137,8 @@ function SetRow({ set, onDelete, onUpdateWeight, onUpdateReps, onUpdateType, exe
           <span style={{ fontSize: 14, fontWeight: 600, minWidth: 60 }}>{set.planned_weight ? `${set.planned_weight} кг` : '— кг'}</span>
           <span style={{ fontSize: 12, color: 'var(--text-muted)' }}>×</span>
           <div style={{ display: 'flex', gap: 4, flexWrap: 'wrap', flex: 1 }}>
-            {repsLog.map((r, i) => (
+ {hidden > 0 && <button onClick={() => setAllReps(true)} title="Показать все записи" style={{ fontSize: 12, padding: '2px 8px', borderRadius: 4, cursor: 'pointer', background: 'none', border: '1px solid var(--border)', color: 'var(--text-muted)', fontFamily: 'inherit' }}>ещё {hidden}</button>}
+            {repsLog.map((r, i) => i < hidden ? null : (
               <span key={i} style={{ fontSize: 13, fontWeight: 600, padding: '2px 8px', borderRadius: 4, background: 'var(--accent-muted)', color: 'var(--accent)', display: 'flex', alignItems: 'center', gap: 4 }}>
                 {r}
                 <button onClick={() => onUpdateReps(set.id, repsLog.filter((_, idx) => idx !== i))} style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--accent)', display: 'flex', padding: 0, opacity: 0.6 }}><X size={10} /></button>
@@ -299,7 +304,7 @@ function EditWorkoutModal({ workout, onClose, onSave }) {
 }
 
 // ── WorkoutBlock with DnD for exercises ──────────────────────────────────────
-function WorkoutBlock({ workout, dragListeners, dragAttributes, expanded, onToggle, onDelete, onEdit, addExercise, updateExercise, deleteExercise, addSet, updateSetWeight, updateSetReps, updateSetType, deleteSet, reorderExercises }) {
+function WorkoutBlock({ workout, onStart, dragListeners, dragAttributes, expanded, onToggle, onDelete, onEdit, addExercise, updateExercise, deleteExercise, addSet, updateSetWeight, updateSetReps, updateSetType, deleteSet, reorderExercises }) {
   const [showExerciseForm, setShowExerciseForm] = useState(false)
   const [exForm, setExForm] = useState({ name: '', trainer_comment: '' })
   const [activeId, setActiveId] = useState(null)
@@ -340,7 +345,8 @@ function WorkoutBlock({ workout, dragListeners, dragAttributes, expanded, onTogg
             <span style={{ fontSize: 12, color: 'var(--text-muted)', marginLeft: 8 }}>{exercises.length} упр.</span>
           </div>
         </div>
-        <div style={{ display: 'flex', gap: 6 }}>
+        <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
+          {exercises.length > 0 && !expanded && <button className="pg-play" onClick={onStart} title="Начать тренировку"><Play size={12} /> Тренировка</button>}
           <button onClick={onEdit} style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--text-muted)', display: 'flex' }}><Edit2 size={13} /></button>
           <button onClick={onDelete} style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--danger)', display: 'flex' }}><Trash2 size={13} /></button>
           <span style={{ cursor: 'pointer', display: 'flex', color: 'var(--text-muted)' }} onClick={onToggle}>
@@ -351,6 +357,7 @@ function WorkoutBlock({ workout, dragListeners, dragAttributes, expanded, onTogg
 
       {expanded && (
         <div>
+          {exercises.length > 0 && <button className="pg-go" onClick={onStart}><Play size={16} /> Начать тренировку</button>}
           <DndContext sensors={sensors} collisionDetection={closestCenter}
             onDragStart={e => setActiveId(e.active.id)}
             onDragEnd={handleDragEnd}>
@@ -404,7 +411,7 @@ function WorkoutBlock({ workout, dragListeners, dragAttributes, expanded, onTogg
 }
 
 // ── Main ──────────────────────────────────────────────────────────────────────
-export default function ProgramsTab({ clientId }) {
+export default function ProgramsTab({ clientId, clientName }) {
   const {
     programs, loading,
     addProgram, deleteProgram,
@@ -424,6 +431,7 @@ export default function ProgramsTab({ clientId }) {
   const [progForm, setProgForm] = useState({ name: '', start_date: '', end_date: '' })
   const [workoutForm, setWorkoutForm] = useState({ name: '', day_of_week: 1 })
   const [activeWorkoutId, setActiveWorkoutId] = useState(null)
+  const [training, setTraining] = useState(null)
 
   const sensors = useSensors(
     useSensor(PointerSensor, { activationConstraint: { distance: 5 } }),
@@ -458,9 +466,9 @@ export default function ProgramsTab({ clientId }) {
 
   return (
     <div>
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 16 }}>
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10, flexWrap: 'wrap', marginBottom: 16 }}>
         <h3 style={{ fontSize: 15, fontWeight: 600 }}>Тренировочные программы</h3>
-        <div style={{ display: 'flex', gap: 8 }}>
+        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
           <button className="btn btn-secondary btn-sm" onClick={() => setShowImport(true)}>
             <Upload size={14} /> Импорт текста
           </button>
@@ -538,6 +546,7 @@ export default function ProgramsTab({ clientId }) {
                         {({ dragListeners: dl, dragAttributes: da }) => (
                           <WorkoutBlock
                             workout={workout}
+                            onStart={() => setTraining(workout)}
                             dragListeners={dl}
                             dragAttributes={da}
                             expanded={expandedWorkout === workout.id}
@@ -576,6 +585,7 @@ export default function ProgramsTab({ clientId }) {
       })}
 
       {showImport && <TextImport clientId={clientId} onClose={() => setShowImport(false)} onDone={() => { setShowImport(false); refetch() }} />}
+      {training && <TrainerSession workout={training} clientName={clientName} onClose={() => { setTraining(null); refetch() }} />}
       {editingWorkout && <EditWorkoutModal workout={editingWorkout} onClose={() => setEditingWorkout(null)} onSave={updateWorkout} />}
     </div>
   )

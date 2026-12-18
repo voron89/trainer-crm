@@ -189,7 +189,7 @@ export default function ClientDetailPage() {
       {activeTab === 'reports' && <ReportList clientId={id} mode="trainer" client={client} onUnseenChange={onUnseen} />}
       {activeTab === 'chat' && <div className="cht-main cht-tab"><TrainerChat clientId={id} reachable={Boolean(client.profile_id || client.telegram_chat_id)} /></div>}
       {activeTab === 'diary' && <DiaryPanel clientId={id} />}
-      {activeTab === 'programs' && <ProgramsTab clientId={id} />}
+      {activeTab === 'programs' && <ProgramsTab clientId={id} clientName={client.full_name} />}
       {activeTab === 'schedule' && <ScheduleTab clientId={id} />}
       {activeTab === 'payments' && <PaymentsTab clientId={id} client={client} />}
       {activeTab === 'stats' && <StatsTab clientId={id} />}

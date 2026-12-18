@@ -1,0 +1,17 @@
+/* Тренировка тренера: весь экран поверх CRM, вид как в кабинете клиента */
+.vl.ts { position: fixed; inset: 0; z-index: 1100; display: block; min-height: 0; overflow-y: auto; overscroll-behavior: contain; -webkit-overflow-scrolling: touch;
+  padding: calc(12px + env(safe-area-inset-top, 0px)) 14px calc(130px + env(safe-area-inset-bottom, 0px)) }
+.ts .vl-session { margin: 0 auto; padding-bottom: 0 }
+.ts h1 small { display: block; margin-top: 6px; font-size: 15px; letter-spacing: 0; font-weight: 600 }
+.ts .vl-sbar { top: 0; padding: 6px 0; margin: -6px 0; background: var(--bg) }
+.vl.ts::before { content: ''; position: fixed; z-index: 13; top: 0; left: 0; right: 0; height: calc(12px + env(safe-area-inset-top, 0px)); background: var(--bg) }
+.ts-hist { display: flex; flex-wrap: wrap; gap: 2px 14px }
+.ts .vl-finish .vl-mute { max-width: 46ch; font-size: 13.5px }
+.vl.ts .vl-rest { bottom: calc(14px + env(safe-area-inset-bottom, 0px)) }
+body:has(.vl.ts) { overflow: hidden }
+@media (max-width: 620px) { .ts .vl-card { padding: 16px 14px } .ts .vl-sets > div { grid-template-columns: 50px minmax(0, 1fr) minmax(0, 1fr) 52px } }
+
+/* Редактор программы: кнопка тренировки и свёрнутая история повторов */
+.pg-go { display: flex; align-items: center; justify-content: center; gap: 8px; width: 100%; min-height: 46px; margin-bottom: 10px; border: 0; border-radius: 12px; cursor: pointer;
+  background: linear-gradient(180deg, #F7976F, #E26943); color: #1C0B04; font-weight: 700; font-size: 15px; font-family: inherit }
+.pg-play { display: inline-flex; align-items: center; gap: 4px; padding: 5px 10px; border: 0; border-radius: 99px; cursor: pointer; background: var(--accent-muted); color: var(--accent); font-weight: 600; font-size: 12px; font-family: inherit; white-space: nowrap }
