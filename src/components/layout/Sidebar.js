@@ -20,6 +20,7 @@ const trainerNav = [
   { to: '/bulk-create', label: 'Доступы', icon: MessageCircle },
   { to: '/notifications', label: 'Бот', icon: Send },
   { to: '/stats', label: 'Статистика', icon: BarChart2 },
+  { to: '/my-training', label: 'Мои тренировки', icon: Dumbbell },
 ]
 
 const clientNav = [
