@@ -71,193 +71,218 @@ function SortableWorkout({ workout, children }) {
   )
 }
 
-// ── SetBadge ──────────────────────────────────────────────────────────────────
-function SetBadge({ type }) {
-  return (
-    <span style={{
-      fontSize: 11, padding: '2px 8px', borderRadius: 20, fontWeight: 500,
-      background: `${SET_TYPE_COLORS[type]}20`, color: SET_TYPE_COLORS[type],
-      border: `1px solid ${SET_TYPE_COLORS[type]}40`, whiteSpace: 'nowrap',
-    }}>{SET_TYPE_LABELS[type]}</span>
-  )
-}
-
 // ── SetRow ────────────────────────────────────────────────────────────────────
-function SetRow({ set, onDelete, onUpdateWeight, onUpdateReps, onUpdateType, exerciseId }) {
+// Подход в редакторе программы — в том же виде, что и на экране тренировки:
+// номер и тип слева, вес и повторы в крупных полях. Нажатие на вес — правка
+// веса и типа, на повторы — журнал повторов (добавить/убрать).
+function SetRow({ set, label, sub, onDelete, onUpdateWeight, onUpdateReps, onUpdateType, exerciseId }) {
   const [editing, setEditing] = useState(false)
-  const [weight, setWeight] = useState(set.planned_weight || '')
+  const [weight, setWeight] = useState(set.planned_weight ?? '')
   const [setType, setSetType] = useState(set.set_type)
   const [editingReps, setEditingReps] = useState(false)
   const [newRep, setNewRep] = useState('')
-  const [allReps, setAllReps] = useState(false)
   const repsLog = set.actual_reps_log || []
-  const hidden = allReps ? 0 : Math.max(0, repsLog.length - 4)
+  const shown = repsLog.length > 4 ? ['…', ...repsLog.slice(-3)] : repsLog
 
   async function handleSave() {
     if (setType !== set.set_type) await onUpdateType(set.id, setType)
-    if (parseFloat(weight) !== set.planned_weight) {
-      await onUpdateWeight(set.id, exerciseId, parseFloat(weight) || null, setType, set.set_number, set.order_index)
+    const w = parseFloat(String(weight).replace(',', '.'))
+    if ((Number.isFinite(w) ? w : null) !== set.planned_weight) {
+      await onUpdateWeight(set.id, exerciseId, Number.isFinite(w) ? w : null, setType, set.set_number, set.order_index)
     }
     setEditing(false)
   }
 
   async function handleAddRep() {
-    if (!newRep) return
-    await onUpdateReps(set.id, [...repsLog, parseInt(newRep)])
+    const r = parseInt(newRep, 10)
+    if (!r) return
+    await onUpdateReps(set.id, [...repsLog, r])
     setNewRep('')
   }
 
   return (
-    <div style={{ padding: '8px 0', borderBottom: '1px solid var(--border)' }}>
-      {editing ? (
-        <div style={{ background: 'var(--bg-secondary)', borderRadius: 8, padding: 10 }}>
-          <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginBottom: 8 }}>
+    <>
+      <div className="pg-set">
+        <span className={`pg-set-n ${set.set_type === 'warmup' ? 'warm' : ''}`}>
+          {label}{sub && <small style={{ color: SET_TYPE_COLORS[set.set_type] }}>{sub}</small>}
+        </span>
+        <button className={`pg-box ${set.planned_weight == null ? 'empty' : ''}`} onClick={() => { setEditing(!editing); setEditingReps(false) }}>
+          <b>{set.planned_weight == null ? 'свой вес' : String(set.planned_weight).replace('.', ',')}</b>
+          {set.planned_weight != null && <i>кг</i>}
+        </button>
+        <button className={`pg-box pg-reps ${repsLog.length ? '' : 'empty'}`} onClick={() => { setEditingReps(!editingReps); setEditing(false) }}>
+          <b>{repsLog.length ? shown.join(', ') : '+ повт'}</b>
+          {repsLog.length > 0 && <i>раз</i>}
+        </button>
+        <span className="pg-act">
+          <button onClick={() => { setEditing(!editing); setEditingReps(false) }} title="Изменить" style={{ color: 'var(--text-muted)' }}><Edit2 size={14} /></button>
+          <button onClick={() => onDelete(set.id)} title="Удалить подход" style={{ color: 'var(--danger)' }}><Trash2 size={14} /></button>
+        </span>
+      </div>
+
+      {editing && (
+        <div className="pg-edit">
+          <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginBottom: 10 }}>
             {Object.entries(SET_TYPE_LABELS).map(([k, v]) => (
               <button key={k} onClick={() => setSetType(k)} style={{
-                padding: '3px 12px', borderRadius: 20, fontSize: 12, fontWeight: 500,
+                padding: '5px 12px', borderRadius: 20, fontSize: 12, fontWeight: 600,
                 cursor: 'pointer', border: 'none', fontFamily: 'inherit',
                 background: setType === k ? SET_TYPE_COLORS[k] : 'var(--bg-input)',
                 color: setType === k ? 'white' : 'var(--text-muted)',
               }}>{v}</button>
             ))}
           </div>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-            <input style={{ width: 80, background: 'var(--bg-input)', border: '1px solid var(--accent)', borderRadius: 4, padding: '4px 8px', color: 'white', fontSize: 13 }}
-              type="number" value={weight} onChange={e => setWeight(e.target.value)} placeholder="кг" autoFocus />
-            <span style={{ fontSize: 12, color: 'var(--text-muted)' }}>кг</span>
-            <button onClick={handleSave} className="btn btn-primary btn-sm" style={{ fontSize: 12 }}><Save size={13} /> Сохранить</button>
-            <button onClick={() => { setEditing(false); setWeight(set.planned_weight || ''); setSetType(set.set_type) }}
-              className="btn btn-secondary btn-sm" style={{ fontSize: 12 }}>Отмена</button>
-          </div>
-        </div>
-      ) : (
-        <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-          <SetBadge type={set.set_type} />
-          <span style={{ fontSize: 12, color: 'var(--text-muted)', width: 20, flexShrink: 0 }}>#{set.set_number}</span>
-          <span style={{ fontSize: 14, fontWeight: 600, minWidth: 60 }}>{set.planned_weight ? `${set.planned_weight} кг` : '— кг'}</span>
-          <span style={{ fontSize: 12, color: 'var(--text-muted)' }}>×</span>
-          <div style={{ display: 'flex', gap: 4, flexWrap: 'wrap', flex: 1 }}>
- {hidden > 0 && <button onClick={() => setAllReps(true)} title="Показать все записи" style={{ fontSize: 12, padding: '2px 8px', borderRadius: 4, cursor: 'pointer', background: 'none', border: '1px solid var(--border)', color: 'var(--text-muted)', fontFamily: 'inherit' }}>ещё {hidden}</button>}
-            {repsLog.map((r, i) => i < hidden ? null : (
-              <span key={i} style={{ fontSize: 13, fontWeight: 600, padding: '2px 8px', borderRadius: 4, background: 'var(--accent-muted)', color: 'var(--accent)', display: 'flex', alignItems: 'center', gap: 4 }}>
-                {r}
-                <button onClick={() => onUpdateReps(set.id, repsLog.filter((_, idx) => idx !== i))} style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--accent)', display: 'flex', padding: 0, opacity: 0.6 }}><X size={10} /></button>
-              </span>
-            ))}
-            {editingReps ? (
-              <div style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
-                <input style={{ width: 48, background: 'var(--bg-input)', border: '1px solid var(--accent)', borderRadius: 4, padding: '2px 6px', color: 'white', fontSize: 13 }}
-                  type="number" min="1" max="100" value={newRep} onChange={e => setNewRep(e.target.value)}
-                  onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); handleAddRep() } }} autoFocus placeholder="повт" />
-                <button onClick={handleAddRep} style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--success)', display: 'flex' }}><Check size={13} /></button>
-                <button onClick={() => { setEditingReps(false); setNewRep('') }} style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--text-muted)', display: 'flex' }}><X size={13} /></button>
-              </div>
-            ) : (
-              <button onClick={() => setEditingReps(true)} style={{ fontSize: 12, padding: '2px 8px', borderRadius: 4, cursor: 'pointer', background: 'var(--bg-input)', border: '1px dashed var(--border)', color: 'var(--text-muted)', fontFamily: 'inherit' }}>+ повт</button>
-            )}
-          </div>
-          <div style={{ display: 'flex', gap: 4, flexShrink: 0 }}>
-            <button onClick={() => setEditing(true)} style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--text-muted)', display: 'flex' }}><Edit2 size={12} /></button>
-            <button onClick={() => onDelete(set.id)} style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--danger)', display: 'flex' }}><Trash2 size={12} /></button>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+            <label className="pg-box" style={{ width: 120, minHeight: 44, cursor: 'text' }}>
+              <input inputMode="decimal" value={weight} onChange={e => setWeight(e.target.value)} placeholder="свой" autoFocus
+                onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); handleSave() } }} />
+              <i>кг</i>
+            </label>
+            <button onClick={handleSave} className="btn btn-primary btn-sm"><Save size={13} /> Сохранить</button>
+            <button onClick={() => { setEditing(false); setWeight(set.planned_weight ?? ''); setSetType(set.set_type) }}
+              className="btn btn-secondary btn-sm">Отмена</button>
           </div>
         </div>
       )}
-    </div>
+
+      {editingReps && (
+        <div className="pg-edit">
+          <div style={{ fontSize: 12, color: 'var(--text-muted)', marginBottom: 8 }}>Повторы по сериям — нажмите ×, чтобы убрать</div>
+          <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>
+            {repsLog.map((r, i) => (
+              <span key={i} className="pg-chip">
+                {r}
+                <button onClick={() => onUpdateReps(set.id, repsLog.filter((_, idx) => idx !== i))} aria-label="Убрать"><X size={12} /></button>
+              </span>
+            ))}
+            <label className="pg-box" style={{ width: 96, minHeight: 40, cursor: 'text' }}>
+              <input inputMode="numeric" value={newRep} onChange={e => setNewRep(e.target.value.replace(/\D/g, ''))} placeholder="повт" autoFocus
+                onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); handleAddRep() } }} />
+              <i>раз</i>
+            </label>
+            <button onClick={handleAddRep} className="btn btn-primary btn-sm" disabled={!newRep}><Check size={13} /> Добавить</button>
+            <button onClick={() => { setEditingReps(false); setNewRep('') }} className="btn btn-secondary btn-sm">Готово</button>
+          </div>
+        </div>
+      )}
+    </>
   )
 }
 
 // ── AddSetForm ────────────────────────────────────────────────────────────────
-function AddSetForm({ exerciseId, onAdd, onClose }) {
-  const [type, setType] = useState('failure')
+function AddSetForm({ exerciseId, initialType = 'failure', startNumber = 1, startOrder = 0, onAdd, onClose }) {
+  const [type, setType] = useState(initialType)
   const [rows, setRows] = useState([{ weight: '' }])
   async function handleSave() {
     for (let i = 0; i < rows.length; i++) {
-      await onAdd(exerciseId, { set_type: type, planned_weight: parseFloat(rows[i].weight) || null, set_number: i + 1, order_index: i, actual_reps_log: [] })
+      const w = parseFloat(String(rows[i].weight).replace(',', '.'))
+      await onAdd(exerciseId, { set_type: type, planned_weight: Number.isFinite(w) ? w : null, set_number: startNumber + i, order_index: startOrder + i, actual_reps_log: [] })
     }
     onClose()
   }
   return (
-    <div style={{ background: 'var(--bg-primary)', border: '1px solid var(--border)', borderRadius: 8, padding: 12, marginTop: 8 }}>
+    <div className="pg-edit" style={{ marginTop: 10 }}>
       <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginBottom: 10 }}>
         {Object.entries(SET_TYPE_LABELS).map(([k, v]) => (
-          <button key={k} onClick={() => setType(k)} style={{ padding: '4px 12px', borderRadius: 20, fontSize: 12, fontWeight: 500, cursor: 'pointer', border: 'none', fontFamily: 'inherit', background: type === k ? SET_TYPE_COLORS[k] : 'var(--bg-input)', color: type === k ? 'white' : 'var(--text-muted)' }}>{v}</button>
+          <button key={k} onClick={() => setType(k)} style={{ padding: '5px 12px', borderRadius: 20, fontSize: 12, fontWeight: 600, cursor: 'pointer', border: 'none', fontFamily: 'inherit', background: type === k ? SET_TYPE_COLORS[k] : 'var(--bg-input)', color: type === k ? 'white' : 'var(--text-muted)' }}>{v}</button>
         ))}
       </div>
       {rows.map((r, i) => (
         <div key={i} style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 6 }}>
-          <span style={{ fontSize: 12, color: 'var(--text-muted)', width: 20 }}>#{i + 1}</span>
-          <input style={{ width: 90, background: 'var(--bg-input)', border: '1px solid var(--border)', borderRadius: 4, padding: '5px 8px', color: 'white', fontSize: 13 }}
-            type="number" placeholder="кг" value={r.weight} onChange={e => setRows(s => s.map((rr, idx) => idx === i ? { weight: e.target.value } : rr))} />
-          <span style={{ fontSize: 13, color: 'var(--text-muted)' }}>кг</span>
-          {rows.length > 1 && <button onClick={() => setRows(s => s.filter((_, idx) => idx !== i))} style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--danger)', display: 'flex' }}><X size={13} /></button>}
+          <span style={{ fontSize: 13, fontWeight: 700, color: 'var(--text-muted)', width: 24 }}>{i + 1}</span>
+          <label className="pg-box" style={{ width: 130, minHeight: 44, cursor: 'text' }}>
+            <input inputMode="decimal" placeholder="0" value={r.weight} autoFocus={i === rows.length - 1}
+              onChange={e => setRows(s => s.map((rr, idx) => idx === i ? { weight: e.target.value } : rr))} />
+            <i>кг</i>
+          </label>
+          {rows.length > 1 && <button onClick={() => setRows(s => s.filter((_, idx) => idx !== i))} style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--danger)', display: 'flex' }}><X size={14} /></button>}
         </div>
       ))}
       <div style={{ display: 'flex', gap: 8, marginTop: 8, flexWrap: 'wrap' }}>
-        <button onClick={() => setRows(s => [...s, { weight: '' }])} style={{ fontSize: 12, background: 'none', border: '1px dashed var(--border)', borderRadius: 4, padding: '4px 10px', color: 'var(--text-muted)', cursor: 'pointer', fontFamily: 'inherit' }}>+ Ещё подход</button>
-        <button onClick={handleSave} className="btn btn-primary btn-sm" style={{ fontSize: 12 }}>Сохранить</button>
-        <button onClick={onClose} className="btn btn-secondary btn-sm" style={{ fontSize: 12 }}>Отмена</button>
+        <button onClick={() => setRows(s => [...s, { weight: '' }])} className="btn btn-ghost btn-sm" style={{ border: '1px dashed var(--border)' }}><Plus size={13} /> Ещё подход</button>
+        <button onClick={handleSave} className="btn btn-primary btn-sm">Сохранить</button>
+        <button onClick={onClose} className="btn btn-secondary btn-sm">Отмена</button>
       </div>
     </div>
   )
 }
 
 // ── ExerciseBlock with drag ───────────────────────────────────────────────────
-function ExerciseBlock({ exercise, dragListeners, dragAttributes, onDelete, onUpdate, addSet, updateSetWeight, updateSetReps, updateSetType, deleteSet }) {
-  const [addingSet, setAddingSet] = useState(false)
+function ExerciseBlock({ exercise, index, dragListeners, dragAttributes, onDelete, onUpdate, addSet, updateSetWeight, updateSetReps, updateSetType, deleteSet }) {
+  const [addingSet, setAddingSet] = useState(null)
   const [editingName, setEditingName] = useState(false)
   const [name, setName] = useState(exercise.name)
   const [comment, setComment] = useState(exercise.trainer_comment || '')
 
   const activeSets = (exercise.exercise_sets || [])
     .filter(s => s.is_active)
-    .sort((a, b) => TYPE_ORDER[a.set_type] - TYPE_ORDER[b.set_type] || a.set_number - b.set_number)
+    .sort((a, b) => TYPE_ORDER[a.set_type] - TYPE_ORDER[b.set_type] || a.set_number - b.set_number || (a.order_index ?? 0) - (b.order_index ?? 0))
 
   async function handleSaveName() {
     await onUpdate(exercise.id, { name, trainer_comment: comment })
     setEditingName(false)
   }
 
+  // Нумерация как на экране тренировки: разминка — «Разм.», рабочие подходы — 1, 2, 3…
+  let n = 0
+  const rows = activeSets.map(s => {
+    if (s.set_type === 'warmup') return { s, label: 'Разм.', sub: '' }
+    n += 1
+    return { s, label: String(n), sub: s.set_type === 'near_failure' ? 'около отказа' : 'отказ' }
+  })
+  const nextOf = type => {
+    const same = activeSets.filter(s => s.set_type === type)
+    return {
+      number: same.reduce((m, s) => Math.max(m, s.set_number || 0), 0) + 1,
+      order: activeSets.reduce((m, s) => Math.max(m, (s.order_index ?? 0) + 1), 0),
+    }
+  }
+
   return (
-    <div style={{ background: 'var(--bg-card)', border: '1px solid var(--border)', borderRadius: 8, padding: 12, marginBottom: 8 }}>
-      <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', marginBottom: 8 }}>
-        <div style={{ display: 'flex', alignItems: 'flex-start', gap: 8, flex: 1 }}>
-          <DragHandle listeners={dragListeners} attributes={dragAttributes} />
-          {editingName ? (
-            <div style={{ flex: 1 }}>
-              <input className="form-input" value={name} onChange={e => setName(e.target.value)} style={{ marginBottom: 6, fontSize: 13 }} />
-              <input className="form-input" value={comment} onChange={e => setComment(e.target.value)} style={{ fontSize: 12 }} placeholder="Комментарий тренера" />
-              <div style={{ display: 'flex', gap: 6, marginTop: 6 }}>
-                <button onClick={handleSaveName} className="btn btn-primary btn-sm" style={{ fontSize: 12 }}>Сохранить</button>
-                <button onClick={() => setEditingName(false)} className="btn btn-secondary btn-sm" style={{ fontSize: 12 }}>Отмена</button>
-              </div>
+    <div className="pg-ex">
+      <div className="pg-ex-head">
+        <DragHandle listeners={dragListeners} attributes={dragAttributes} />
+        {editingName ? (
+          <div style={{ flex: 1 }}>
+            <input className="form-input" value={name} onChange={e => setName(e.target.value)} style={{ marginBottom: 6 }} />
+            <input className="form-input" value={comment} onChange={e => setComment(e.target.value)} style={{ fontSize: 13 }} placeholder="Комментарий тренера" />
+            <div style={{ display: 'flex', gap: 6, marginTop: 6 }}>
+              <button onClick={handleSaveName} className="btn btn-primary btn-sm">Сохранить</button>
+              <button onClick={() => setEditingName(false)} className="btn btn-secondary btn-sm">Отмена</button>
             </div>
-          ) : (
-            <div style={{ flex: 1 }}>
-              <div style={{ fontWeight: 600, fontSize: 14 }}>• {exercise.name}</div>
-              {exercise.trainer_comment && <div style={{ fontSize: 12, color: 'var(--text-muted)', marginTop: 2 }}>💬 {exercise.trainer_comment}</div>}
-            </div>
-          )}
-        </div>
-        <div style={{ display: 'flex', gap: 4, flexShrink: 0 }}>
-          <button onClick={() => setEditingName(!editingName)} style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--text-muted)', display: 'flex' }}><Edit2 size={13} /></button>
-          <button onClick={() => onDelete(exercise.id)} style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--danger)', display: 'flex' }}><Trash2 size={13} /></button>
+          </div>
+        ) : (
+          <div style={{ flex: 1 }}>
+            <div className="pg-ex-title">{index + 1}. {exercise.name}</div>
+            {exercise.trainer_comment && <div className="pg-ex-tip">💬 {exercise.trainer_comment}</div>}
+          </div>
+        )}
+        <div style={{ display: 'flex', gap: 8, flexShrink: 0, paddingTop: 2 }}>
+          <button onClick={() => setEditingName(!editingName)} title="Переименовать" style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--text-muted)', display: 'flex' }}><Edit2 size={15} /></button>
+          <button onClick={() => onDelete(exercise.id)} title="Удалить упражнение" style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--danger)', display: 'flex' }}><Trash2 size={15} /></button>
         </div>
       </div>
 
-      <div style={{ marginBottom: 8 }}>
-        {activeSets.map(s => (
-          <SetRow key={s.id} set={s} exerciseId={exercise.id}
-            onDelete={deleteSet} onUpdateWeight={updateSetWeight}
-            onUpdateReps={updateSetReps} onUpdateType={updateSetType} />
-        ))}
-      </div>
+      {rows.length > 0 && (
+        <div className="pg-sets">
+          {rows.map(({ s, label, sub }) => (
+            <SetRow key={s.id} set={s} label={label} sub={sub} exerciseId={exercise.id}
+              onDelete={deleteSet} onUpdateWeight={updateSetWeight}
+              onUpdateReps={updateSetReps} onUpdateType={updateSetType} />
+          ))}
+        </div>
+      )}
 
       {addingSet ? (
-        <AddSetForm exerciseId={exercise.id} onAdd={addSet} onClose={() => setAddingSet(false)} />
+        <AddSetForm exerciseId={exercise.id} initialType={addingSet}
+          startNumber={nextOf(addingSet).number} startOrder={nextOf(addingSet).order}
+          onAdd={addSet} onClose={() => setAddingSet(null)} />
       ) : (
-        <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginTop: 4 }}>
+        <div className="pg-add">
           {Object.entries(SET_TYPE_LABELS).map(([k, v]) => (
-            <button key={k} onClick={() => setAddingSet(true)} style={{ fontSize: 11, padding: '3px 10px', borderRadius: 20, cursor: 'pointer', background: 'var(--bg-input)', border: `1px solid ${SET_TYPE_COLORS[k]}40`, color: SET_TYPE_COLORS[k], fontFamily: 'inherit' }}>+ {v}</button>
+            <button key={k} onClick={() => setAddingSet(k)} style={{ color: SET_TYPE_COLORS[k] === '#6b7280' ? 'var(--text-secondary)' : SET_TYPE_COLORS[k] }}>
+              <Plus size={14} /> {v}
+            </button>
           ))}
         </div>
       )}
@@ -362,11 +387,12 @@ function WorkoutBlock({ workout, onStart, dragListeners, dragAttributes, expande
             onDragStart={e => setActiveId(e.active.id)}
             onDragEnd={handleDragEnd}>
             <SortableContext items={exercises.map(e => e.id)} strategy={verticalListSortingStrategy}>
-              {exercises.map(ex => (
+              {exercises.map((ex, exIdx) => (
                 <SortableExercise key={ex.id} exercise={ex}>
                   {({ dragListeners: dl, dragAttributes: da }) => (
                     <ExerciseBlock
                       exercise={ex}
+                      index={exIdx}
                       dragListeners={dl}
                       dragAttributes={da}
                       onDelete={deleteExercise}
