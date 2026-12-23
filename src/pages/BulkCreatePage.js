@@ -28,6 +28,7 @@ export default function BulkCreatePage() {
       .from('clients')
       .select('id, full_name, email, phone, login_email, telegram_chat_id')
       .eq('trainer_id', profile.id)
+      .neq('status', 'self')
       .order('full_name')
     setClients(data || [])
     setLoading(false)
