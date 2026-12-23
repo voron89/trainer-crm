@@ -14,6 +14,7 @@ import ChatsPage from './pages/ChatsPage'
 import SchedulePage from './pages/SchedulePage'
 import PaymentsPage from './pages/PaymentsPage'
 import StatsPage from './pages/StatsPage'
+import MyTrainingPage from './pages/MyTrainingPage'
 import ClientRequestsPage from './pages/ClientRequestsPage'
 import ClientRegisterPage from './pages/ClientRegisterPage'
 import ClientPortalPage from './pages/ClientPortalPage'
@@ -126,6 +127,11 @@ function Shell() {
         <Route path="/payments" element={
           <PrivateRoute allowRoles={['trainer']}>
             <AppLayout><PaymentsPage /></AppLayout>
+          </PrivateRoute>
+        } />
+        <Route path="/my-training" element={
+          <PrivateRoute allowRoles={['trainer']}>
+            <AppLayout><MyTrainingPage /></AppLayout>
           </PrivateRoute>
         } />
         <Route path="/stats" element={
