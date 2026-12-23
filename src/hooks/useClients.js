@@ -16,6 +16,7 @@ export function useClients() {
       .from('clients')
       .select('*')
       .eq('trainer_id', profile.id)
+      .neq('status', 'self') // личные тренировки тренера — не клиент (миграция 17)
       .order('created_at', { ascending: false })
 
     if (error) setError(error.message)
