@@ -10,7 +10,7 @@ import MyDataCard from '../components/settings/MyDataCard'
 import UpdateAppCard from '../components/settings/UpdateAppCard'
 import {
   Bell, MessageCircle, Send, BarChart2, Trash2, AlertTriangle,
-  ChevronRight, ScanFace, Shield, Network,
+  ChevronRight, ScanFace, Shield, Network, Dumbbell,
 } from 'lucide-react'
 
 const DELETE_FUNCTION_URL = `${process.env.REACT_APP_SUPABASE_URL}/functions/v1/delete-account`
@@ -22,6 +22,7 @@ const trainerExtra = [
   { to: '/bulk-create', label: 'Доступы', icon: MessageCircle },
   { to: '/notifications', label: 'Бот', icon: Send },
   { to: '/stats', label: 'Статистика', icon: BarChart2 },
+  { to: '/my-training', label: 'Мои тренировки', icon: Dumbbell },
 ]
 
 export default function SettingsPage() {
