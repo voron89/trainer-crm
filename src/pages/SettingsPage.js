@@ -7,6 +7,7 @@ import { usePushNotifications } from '../hooks/usePushNotifications'
 import { supabase } from '../lib/supabase'
 import { tgLink } from '../components/clients/TelegramLinkButton'
 import MyDataCard from '../components/settings/MyDataCard'
+import UpdateAppCard from '../components/settings/UpdateAppCard'
 import {
   Bell, MessageCircle, Send, BarChart2, Trash2, AlertTriangle,
   ChevronRight, ScanFace, Shield, Network,
@@ -219,6 +220,9 @@ export default function SettingsPage() {
           ))}
         </div>
       )}
+
+      {/* ── Обновление приложения ─────────────────────── */}
+      <UpdateAppCard />
 
       {/* ── Политика конфиденциальности ───────────────── */}
       <Link
