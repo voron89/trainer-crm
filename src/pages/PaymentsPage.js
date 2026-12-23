@@ -25,7 +25,7 @@ export default function PaymentsPage() {
         .eq('trainer_id', profile.id).order('payment_date', { ascending: false }),
       supabase.from('client_session_balance').select('*'),
       supabase.from('gym_rent').select('*, clients(full_name)').eq('trainer_id', profile.id),
-      supabase.from('clients').select('id, full_name, status, client_type').eq('trainer_id', profile.id),
+      supabase.from('clients').select('id, full_name, status, client_type').eq('trainer_id', profile.id).neq('status', 'self'),
     ]).then(([{ data: p }, { data: b }, { data: g }, { data: c }]) => {
       setClients(c || [])
       setPayments(p || [])
