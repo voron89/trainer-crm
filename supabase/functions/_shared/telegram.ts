@@ -141,8 +141,12 @@ export async function buildDayDigest(trainerId: string, offsetDays = 0) {
   return { count: sessions.length, waiting, text }
 }
 
+// Пороги «требует внимания» — те же, что в CRM: src/lib/attention.js
+export const LOW_BALANCE_LIMIT = 2
+export const COACHING_DAYS_LIMIT = 5
+
 /**
- * Онлайн-ведение, которое закончилось или заканчивается в ближайшие 3 дня.
+ * Онлайн-ведение, которое закончилось или заканчивается в ближайшие 5 дней.
  * Для утренней сводки тренеру.
  */
 export async function coachingAlerts(trainerId: string) {
@@ -152,6 +156,7 @@ export async function coachingAlerts(trainerId: string) {
     .eq('trainer_id', trainerId)
     .eq('client_type', 'online_coaching')
     .eq('status', 'active')
+    .eq('free_of_charge', false)
   if (!clients?.length) return ''
 
   const { data: pays } = await admin
@@ -166,7 +171,7 @@ export async function coachingAlerts(trainerId: string) {
   for (const c of clients) {
     const until = (pays ?? []).filter((p: any) => p.client_id === c.id).map((p: any) => p.period_end).sort().pop()
     const days = until ? Math.round((Date.parse(until) - Date.parse(today)) / 86400000) : null
-    if (days != null && days > 3) continue
+    if (days != null && days > COACHING_DAYS_LIMIT) continue
     const [y, m, d] = (until ?? '').split('-')
     const label = days == null ? 'не оплачено'
       : days < 0 ? `закончилось ${d}.${m}`
