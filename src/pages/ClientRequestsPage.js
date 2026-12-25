@@ -84,6 +84,12 @@ export default function ClientRequestsPage() {
       )
       const createData = await createRes.json()
       userId = createData?.user_id
+      // Без аккаунта заявку не одобряем: иначе показали бы нерабочий пароль
+      if (!createData?.ok || !userId) {
+        alert(`Доступ не создан: ${createData?.error || 'ошибка сервера'}. Заявка не одобрена.`)
+        setProcessing(null)
+        return
+      }
 
       // Добавляем клиента
       await addClient({
