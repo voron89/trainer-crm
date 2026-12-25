@@ -1,5 +1,6 @@
 // src/components/schedule/ScheduleTab.js
 import { useState } from 'react'
+import { useSearchParams } from 'react-router-dom'
 import { useSchedule } from '../../hooks/useSchedule'
 import { Plus, Calendar, Check, Clock, Ban, Trash2, Edit2, X, CalendarRange } from 'lucide-react'
 import BulkScheduleModal from './BulkScheduleModal'
@@ -104,7 +105,9 @@ function EditSessionModal({ session, onClose, onSave }) {
 
 export default function ScheduleTab({ clientId }) {
   const { sessions, loading, addSession, updateSession, deleteSession, refetch } = useSchedule(clientId)
-  const [showBulk, setShowBulk] = useState(false)
+  // ?series=1 — кнопка «Добавить серию» с главной сразу открывает окно серии
+  const [params, setParams] = useSearchParams()
+  const [showBulk, setShowBulk] = useState(params.get('series') === '1')
   const [showForm, setShowForm] = useState(false)
   const [editingSession, setEditingSession] = useState(null)
   const [form, setForm] = useState({ date: '', time: '10:00', duration_minutes: 60, trainer_comment: '' })
@@ -131,6 +134,14 @@ export default function ScheduleTab({ clientId }) {
     }
   }
 
+  function closeBulk() {
+    setShowBulk(false)
+    if (params.has('series')) {
+      params.delete('series')
+      setParams(params, { replace: true })
+    }
+  }
+
   async function handleDelete(id) {
     if (window.confirm('Удалить тренировку?')) await deleteSession(id)
   }
@@ -154,7 +165,7 @@ export default function ScheduleTab({ clientId }) {
       </div>
 
       {showBulk && (
-        <BulkScheduleModal clientId={clientId} onClose={() => setShowBulk(false)} onDone={() => refetch()} />
+        <BulkScheduleModal clientId={clientId} onClose={closeBulk} onDone={() => refetch()} />
       )}
 
       {showForm && (
