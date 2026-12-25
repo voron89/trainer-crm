@@ -1,11 +1,11 @@
 // src/pages/PaymentsPage.js
-import { useState, useEffect } from 'react'
+import { Fragment, useState, useEffect } from 'react'
 import { useAuth } from '../hooks/useAuth'
 import { supabase } from '../lib/supabase'
 import { useNavigate } from 'react-router-dom'
-import { format, startOfMonth, endOfMonth, startOfYear, endOfYear, subMonths, differenceInCalendarDays } from 'date-fns'
+import { format, startOfMonth, endOfMonth, startOfYear, endOfYear, subMonths } from 'date-fns'
 import { CreditCard, ChevronRight, AlertCircle, TrendingUp, Building2 } from 'lucide-react'
-import { isLowBalance } from '../lib/attention'
+import { isLowBalance, isDebtor, hasDebt, sortDebtors, debtLabel, coachingEnding, coachingLabel } from '../lib/attention'
 import { PAYMENT_STATUS_LABELS, CLIENT_TYPE_LABELS, CLIENT_TYPE_COLORS } from '../types'
 
 const STATUS_BADGE = { paid: 'badge-green', pending: 'badge-yellow', overdue: 'badge-red' }
@@ -65,14 +65,15 @@ export default function PaymentsPage() {
   const netRevenue = totalRevenue - totalRentPaid
   const thisMonthNet = thisMonthRevenue // упрощённо — точный расчёт в карточке клиента
 
-  // Онлайн-ведение оплачивается помесячно — остаток тренировок к нему не относится
-  const typeOf = id => clients.find(c => c.id === id)?.client_type || 'gym'
+  // Условия списков — общие с блоком «Требуют внимания» на главной
   const lowBalance = balances.filter(isLowBalance)
   // Проведено, но не оплачено
-  const debtors = balances.filter(b => b.sessions_unpaid > 0 && typeOf(b.client_id) !== 'online_coaching')
-    .sort((a, b) => (b.debt_amount || 0) - (a.debt_amount || 0) || b.sessions_unpaid - a.sessions_unpaid)
-  const debtSessions = debtors.reduce((s, b) => s + Number(b.sessions_unpaid), 0)
-  const debtTotal = debtors.reduce((s, b) => s + Number(b.debt_amount || 0), 0)
+  const debtors = sortDebtors(balances.filter(isDebtor))
+  // Долги клиентов на паузе и завершивших на главную не попадают, но здесь остаются видны
+  const inactiveDebtors = sortDebtors(balances.filter(b => hasDebt(b) && !isDebtor(b)))
+  const allDebtors = [...debtors, ...inactiveDebtors]
+  const debtSessions = allDebtors.reduce((s, b) => s + Number(b.sessions_unpaid), 0)
+  const debtTotal = allDebtors.reduce((s, b) => s + Number(b.debt_amount || 0), 0)
 
   // ── По типам клиентов ───────────────────────────────────────────────
   const inRange = (p, start, end) => { const d = new Date(p.payment_date); return d >= start && d <= end }
@@ -89,17 +90,7 @@ export default function PaymentsPage() {
   })
 
   // ── Онлайн-ведение: у кого заканчивается или закончилось ─────────────
-  const today = new Date(); today.setHours(0, 0, 0, 0)
-  const coachingEnding = clients
-    .filter(c => c.client_type === 'online_coaching' && c.status === 'active')
-    .map(c => {
-      const until = payments.filter(p => p.client_id === c.id && p.status === 'paid' && p.period_end)
-        .map(p => p.period_end).sort().pop()
-      const left = until ? differenceInCalendarDays(new Date(until + 'T00:00:00'), today) : null
-      return { ...c, until, left }
-    })
-    .filter(c => c.left == null || c.left <= 5)
-    .sort((a, b) => (a.left ?? -999) - (b.left ?? -999))
+  const coaching = coachingEnding(balances, payments)
 
   function pct(prev, curr) {
     if (!prev) return curr > 0 ? 100 : 0
@@ -148,32 +139,35 @@ export default function PaymentsPage() {
           <div className="stat-label">Платежей всего</div>
           <div className="stat-value">{payments.length}</div>
         </div>
-        <div className="stat-card" style={debtors.length ? { borderLeft: '3px solid var(--danger)' } : undefined}>
+        <div className="stat-card" style={allDebtors.length ? { borderLeft: '3px solid var(--danger)' } : undefined}>
           <div className="stat-label">Не оплачено</div>
-          <div className="stat-value" style={{ color: debtors.length ? 'var(--danger)' : undefined }}>
+          <div className="stat-value" style={{ color: allDebtors.length ? 'var(--danger)' : undefined }}>
             {debtTotal ? `${debtTotal.toLocaleString('ru-RU')} грн` : `${debtSessions} тр.`}
           </div>
           <div style={{ fontSize: 12, color: 'var(--text-muted)', marginTop: 4 }}>
-            {debtors.length ? `${debtSessions} тр. у ${debtors.length} кл.` : 'долгов нет'}
+            {allDebtors.length ? `${debtSessions} тр. у ${allDebtors.length} кл.` : 'долгов нет'}
           </div>
         </div>
       </div>
 
       {/* ── НЕ ОПЛАЧЕННЫЕ ТРЕНИРОВКИ ──────────────────────── */}
-      {debtors.length > 0 && (
+      {allDebtors.length > 0 && (
         <div className="card" style={{ marginBottom: 24, borderColor: 'rgba(239,68,68,0.45)' }}>
           <h3 style={{ fontSize: 15, fontWeight: 600, marginBottom: 12, color: 'var(--danger)' }}>
             Проведено, но не оплачено
           </h3>
-          {debtors.map(b => (
-            <div key={b.client_id} onClick={() => navigate(`/clients/${b.client_id}`)}
+          {allDebtors.map((b, i) => (<Fragment key={b.client_id}>
+            {i === debtors.length && (
+              <div style={{ fontSize: 12, color: 'var(--text-muted)', marginTop: i ? 14 : 0 }}>На паузе и завершившие</div>
+            )}
+            <div onClick={() => navigate(`/clients/${b.client_id}`)}
               style={{ display: 'flex', justifyContent: 'space-between', gap: 12, padding: '8px 0', borderBottom: '1px solid var(--border)', cursor: 'pointer', fontSize: 14 }}>
               <span>{b.full_name}</span>
               <span style={{ color: 'var(--danger)', fontSize: 13, whiteSpace: 'nowrap' }}>
-                {b.sessions_unpaid} тр.{b.debt_amount ? ` · ${Number(b.debt_amount).toLocaleString('ru-RU')} грн` : ''}
+                {debtLabel(b)}
               </span>
             </div>
-          ))}
+          </Fragment>))}
           <div style={{ fontSize: 12, color: 'var(--text-muted)', marginTop: 8 }}>
             Сумма — по цене последней оплаты клиента. Новая оплата пакета сначала закрывает долг.
           </div>
@@ -226,20 +220,17 @@ export default function PaymentsPage() {
       </div>
 
       {/* ── ОНЛАЙН-ВЕДЕНИЕ ЗАКАНЧИВАЕТСЯ ──────────────────── */}
-      {coachingEnding.length > 0 && (
+      {coaching.length > 0 && (
         <div className="card" style={{ marginBottom: 24, borderColor: 'var(--warning)' }}>
           <h3 style={{ fontSize: 15, fontWeight: 600, marginBottom: 12, color: 'var(--warning)' }}>
             Онлайн-ведение заканчивается
           </h3>
-          {coachingEnding.map(c => (
-            <div key={c.id} onClick={() => navigate(`/clients/${c.id}`)}
+          {coaching.map(c => (
+            <div key={c.client_id} onClick={() => navigate(`/clients/${c.client_id}`)}
               style={{ display: 'flex', justifyContent: 'space-between', padding: '8px 0', borderBottom: '1px solid var(--border)', cursor: 'pointer', fontSize: 14 }}>
               <span>{c.full_name}</span>
               <span style={{ color: c.left == null || c.left < 0 ? 'var(--danger)' : 'var(--warning)', fontSize: 13 }}>
-                {c.left == null ? 'не оплачено'
-                  : c.left < 0 ? `закончилось ${format(new Date(c.until + 'T00:00:00'), 'dd.MM')}`
-                  : c.left === 0 ? 'сегодня последний день'
-                  : `до ${format(new Date(c.until + 'T00:00:00'), 'dd.MM')} (${c.left} дн.)`}
+                {coachingLabel(c)}
               </span>
             </div>
           ))}
