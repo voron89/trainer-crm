@@ -1,9 +1,15 @@
 // supabase/functions/smooth-action/index.ts
 //
-// РАБОЧАЯ версия — скачана из Supabase 28.11.2026, это то, что сейчас задеплоено.
+// Перед деплоем выполнить sql/18_protect_notifications.sql.
 // Обрабатывает: new_request, upcoming_sessions, low_balance, remind_client,
 // remind_payment, send_message, remind_all_clients, approved_client, create_user.
-// Опасные действия (create_user, send_message, ...) — только для тренера.
+// Кто может вызвать:
+//   new_request — форма заявки, без входа, с ограничением частоты;
+//   upcoming_sessions, low_balance — cron с секретом (всем тренерам)
+//     или тренер из CRM (только себе и только о своих клиентах);
+//   remind_all_clients — только cron с секретом;
+//   остальное — только тренер. Сообщения клиентам — только своим: принимаем
+//     client_id, chat_id берём из базы.
 // Токен бота — из секрета TELEGRAM_BOT_TOKEN.
 //
 // Версия для App Store (APNs-пуши, без create_user) лежит в
@@ -26,12 +32,38 @@ const corsHeaders = {
   "Access-Control-Allow-Methods": "POST, OPTIONS",
 }
 
-async function sendTelegram(chatId: string, text: string) {
-  await fetch(`${BOT_API}/sendMessage`, {
+// Текст из публичной формы: без HTML-разметки и разумной длины
+const clean = (v: unknown, max = 300) =>
+  String(v ?? "").slice(0, max).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")
+
+const reply = (body: unknown, status = 200) =>
+  new Response(JSON.stringify(body), {
+    status,
+    headers: { ...corsHeaders, "Content-Type": "application/json" },
+  })
+const forbidden = () => reply({ ok: false, error: "forbidden" }, 403)
+
+// Сравнение без утечки длины совпавшей части через время ответа
+function sameSecret(a: string, b: string) {
+  if (!a || a.length !== b.length) return false
+  let diff = 0
+  for (let i = 0; i < a.length; i++) diff |= a.charCodeAt(i) ^ b.charCodeAt(i)
+  return diff === 0
+}
+
+// Заявки: не больше 5 в час с одного адреса и 20 в час одному тренеру.
+// Сама заявка сохраняется в CRM в любом случае, ограничено только уведомление.
+const REQUESTS_PER_IP = 5
+const REQUESTS_PER_CHAT = 20
+
+async function sendTelegram(chatId: string, text: string): Promise<boolean> {
+  const res = await fetch(`${BOT_API}/sendMessage`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ chat_id: chatId, text, parse_mode: "HTML" }),
   })
+  const body = await res.json().catch(() => null)
+  return body?.ok === true
 }
 
 serve(async (req) => {
@@ -50,21 +82,47 @@ serve(async (req) => {
     // Опасные действия — только авторизованный тренер.
     // Без этой проверки кто угодно с публичным anon key мог создать аккаунт
     // или сбросить пароль существующего (включая тренера) через create_user.
+    // Рассылки: cron с секретом — всем, тренер из CRM — только себе.
     const PROTECTED = ['create_user', 'send_message', 'approved_client', 'remind_client', 'remind_payment']
-    if (PROTECTED.includes(type)) {
+    const BROADCAST = ['upcoming_sessions', 'low_balance']
+    let callerId: string | null = null
+
+    let isCron = false
+    const givenSecret = req.headers.get('x-cron-secret')
+    if (givenSecret) {
+      const { data: row } = await supabase.from('app_secrets').select('value').eq('name', 'cron_secret').maybeSingle()
+      isCron = sameSecret(row?.value ?? '', givenSecret)
+    }
+    if (type === 'remind_all_clients' && !isCron) return forbidden()
+
+    if (PROTECTED.includes(type) || (BROADCAST.includes(type) && !isCron)) {
       const jwt = (req.headers.get('Authorization') ?? '').replace('Bearer ', '').trim()
       const { data: authData } = await supabase.auth.getUser(jwt)
       const caller = authData?.user
       const { data: callerProfile } = caller
         ? await supabase.from('profiles').select('role').eq('id', caller.id).single()
         : { data: null }
-      if (callerProfile?.role !== 'trainer') {
-        return new Response(JSON.stringify({ ok: false, error: 'forbidden' }), {
-          status: 403,
-          headers: { ...corsHeaders, "Content-Type": "application/json" },
-        })
-      }
+      if (!caller || callerProfile?.role !== 'trainer') return forbidden()
+      callerId = caller.id
     }
+
+    // Сообщение клиенту: карточка должна принадлежать вызывающему тренеру.
+    // chat_id из запроса — для вкладок, открытых до обновления сайта:
+    // он тоже принимается, только если это чат своего клиента.
+    const TO_CLIENT = ['send_message', 'approved_client', 'remind_client', 'remind_payment']
+    let clientChat = ""
+    if (TO_CLIENT.includes(type)) {
+      const oldChat = data?.chat_id ?? data?.client_chat_id
+      if (!data?.client_id && !oldChat) return reply({ ok: false, error: 'client_id required' }, 400)
+      let q = supabase.from('clients').select('telegram_chat_id').eq('trainer_id', callerId)
+      q = data.client_id ? q.eq('id', data.client_id) : q.eq('telegram_chat_id', String(oldChat))
+      const { data: own } = await q.limit(1)
+      if (!own?.length) return forbidden()
+      clientChat = own[0].telegram_chat_id ?? ""
+      if (!clientChat) return reply({ ok: false, error: 'no_telegram' })
+    }
+
+    let delivered = true
 
     // ── Несколько тренеров: каждому — только о его клиентах ──────────────
     const trainerChats = async () => {
@@ -73,7 +131,10 @@ serve(async (req) => {
       const map = new Map<string, string>()
       for (const t of rows || []) {
         const chat = t.telegram_chat_id || (t.is_owner ? OWNER_FALLBACK_CHAT_ID : null)
-        if (chat && t.notify_telegram !== false) map.set(t.id, chat)
+        if (callerId) {
+          // Тренер сам нажал кнопку в CRM — только ему, даже если рассылки выключены
+          if (chat && t.id === callerId) map.set(t.id, chat)
+        } else if (chat && t.notify_telegram !== false) map.set(t.id, chat)
       }
       return map
     }
@@ -86,8 +147,22 @@ serve(async (req) => {
       // Заявка — тренеру из ссылки /register/<id>; без тренера — владельцу
       let chat = null
       if (data?.trainer_id) chat = (await trainerChats()).get(data.trainer_id) || null
-      await sendTelegram(chat || await ownerChat(),
-        `🆕 <b>Новая заявка!</b>\n\n👤 <b>${data.full_name}</b>\n📧 ${data.email}\n📱 ${data.phone || "не указан"}\n🎯 ${data.goal || "не указана"}\n💬 ${data.message || ""}\n\n👉 Открой CRM для подтверждения`
+      const to = chat || await ownerChat()
+
+      const ip = req.headers.get("cf-connecting-ip")
+        ?? req.headers.get("x-forwarded-for")?.split(",")[0].trim() ?? "unknown"
+      const slot = async (key: string, max: number) => {
+        const { data: free, error } = await supabase.rpc("take_rate_slot", { p_key: key, p_max: max, p_window_sec: 3600 })
+        // База не ответила — лучше лишнее уведомление, чем потерянная заявка
+        if (error) console.error("take_rate_slot:", error.message)
+        return free !== false
+      }
+      if (!await slot(`request:ip:${ip}`, REQUESTS_PER_IP) || !await slot(`request:chat:${to}`, REQUESTS_PER_CHAT)) {
+        return reply({ ok: false, error: "too_many_requests" }, 429)
+      }
+
+      await sendTelegram(to,
+        `🆕 <b>Новая заявка!</b>\n\n👤 <b>${clean(data?.full_name)}</b>\n📧 ${clean(data?.email)}\n📱 ${clean(data?.phone) || "не указан"}\n🎯 ${clean(data?.goal) || "не указана"}\n💬 ${clean(data?.message, 1500)}\n\n👉 Открой CRM для подтверждения`
       )
     }
 
@@ -142,18 +217,18 @@ serve(async (req) => {
       }
     }
 
-    if (type === "remind_client" && data?.client_chat_id) {
-      await sendTelegram(data.client_chat_id,
+    if (type === "remind_client") {
+      delivered = await sendTelegram(clientChat,
         `💪 <b>Напоминание о тренировке!</b>\n\nПривет, ${data.client_name}!\nЗавтра тренировка в <b>${data.time}</b> (${data.duration} мин)\n\nНе забудь воду! 🌙`)
     }
 
-    if (type === "remind_payment" && data?.client_chat_id) {
-      await sendTelegram(data.client_chat_id,
+    if (type === "remind_payment") {
+      delivered = await sendTelegram(clientChat,
         `💳 <b>Напоминание об оплате</b>\n\nПривет, ${data.client_name}!\nОсталось <b>${data.remaining}</b> тренировок.\nСвяжись с тренером для продления 💪`)
     }
 
-    if (type === "send_message" && data?.chat_id) {
-      await sendTelegram(data.chat_id, data.text)
+    if (type === "send_message") {
+      delivered = await sendTelegram(clientChat, data.text)
     }
 
     if (type === "remind_all_clients") {
@@ -194,13 +269,11 @@ serve(async (req) => {
     }
 
     if (type === "approved_client") {
-      const { client_chat_id, client_name, login_url, login_email, login_password, guide_url } = data
-      if (client_chat_id) {
-        await sendTelegram(client_chat_id,
+      const { client_name, login_url, login_email, login_password, guide_url } = data
+      delivered = await sendTelegram(clientChat,
           `🎉 <b>Вітаємо, ${client_name}!</b>\n\nТренер підтвердив вашу заявку.\n\nВаш доступ до особистого кабінету:\n🔗 ${login_url}\n📧 Логін: <code>${login_email}</code>\n🔑 Пароль: <code>${login_password}</code>` +
           (typeof guide_url === 'string' && /^https:\/\/[^\s<>"&]+$/.test(guide_url) ? `\n\n📘 Як користуватися кабінетом:\n${guide_url}` : '')
-        )
-      }
+      )
     }
 
     if (type === "create_user") {
@@ -232,9 +305,7 @@ serve(async (req) => {
       })
     }
 
-    return new Response(JSON.stringify({ ok: true }), {
-      headers: { ...corsHeaders, "Content-Type": "application/json" },
-    })
+    return reply(delivered ? { ok: true } : { ok: false, error: "not_delivered" })
   } catch (e) {
     return new Response(JSON.stringify({ error: e.message }), {
       status: 500,
