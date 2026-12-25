@@ -5,6 +5,7 @@ import { supabase } from '../lib/supabase'
 import { useNavigate } from 'react-router-dom'
 import { format, startOfMonth, endOfMonth, startOfYear, endOfYear, subMonths, differenceInCalendarDays } from 'date-fns'
 import { CreditCard, ChevronRight, AlertCircle, TrendingUp, Building2 } from 'lucide-react'
+import { isLowBalance } from '../lib/attention'
 import { PAYMENT_STATUS_LABELS, CLIENT_TYPE_LABELS, CLIENT_TYPE_COLORS } from '../types'
 
 const STATUS_BADGE = { paid: 'badge-green', pending: 'badge-yellow', overdue: 'badge-red' }
@@ -66,8 +67,7 @@ export default function PaymentsPage() {
 
   // Онлайн-ведение оплачивается помесячно — остаток тренировок к нему не относится
   const typeOf = id => clients.find(c => c.id === id)?.client_type || 'gym'
-  const lowBalance = balances.filter(b => b.sessions_remaining <= 2 && b.sessions_remaining >= 0
-    && !(b.sessions_unpaid > 0) && typeOf(b.client_id) !== 'online_coaching')
+  const lowBalance = balances.filter(isLowBalance)
   // Проведено, но не оплачено
   const debtors = balances.filter(b => b.sessions_unpaid > 0 && typeOf(b.client_id) !== 'online_coaching')
     .sort((a, b) => (b.debt_amount || 0) - (a.debt_amount || 0) || b.sessions_unpaid - a.sessions_unpaid)

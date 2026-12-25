@@ -37,9 +37,9 @@ export function useNotifications() {
   }, [])
 
   // Напомнить клиенту о тренировке
-  const remindClient = useCallback((clientChatId, clientName, time, duration) => {
+  const remindClient = useCallback((clientId, clientName, time, duration) => {
     return callNotify('remind_client', {
-      client_chat_id: clientChatId,
+      client_id: clientId,
       client_name: clientName,
       time,
       duration,
@@ -47,9 +47,9 @@ export function useNotifications() {
   }, [])
 
   // Напомнить клиенту об оплате
-  const remindPayment = useCallback((clientChatId, clientName, remaining) => {
+  const remindPayment = useCallback((clientId, clientName, remaining) => {
     return callNotify('remind_payment', {
-      client_chat_id: clientChatId,
+      client_id: clientId,
       client_name: clientName,
       remaining,
     })

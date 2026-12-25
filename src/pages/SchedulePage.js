@@ -71,7 +71,7 @@ export default function SchedulePage() {
           headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${authSess?.access_token}` },
           body: JSON.stringify({
             type: 'send_message',
-            data: { chat_id: client.telegram_chat_id, text: `🔄 <b>Тренування перенесено</b>\n\nНове час: <b>${newTime}</b>` }
+            data: { client_id: client.id, text: `🔄 <b>Тренування перенесено</b>\n\nНове час: <b>${newTime}</b>` }
           })
         })
       }
