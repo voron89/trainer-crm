@@ -7,6 +7,7 @@ import { ru } from 'date-fns/locale'
 import { Users, Calendar, TrendingUp, Clock, ChevronRight } from 'lucide-react'
 import { useNavigate } from 'react-router-dom'
 import { SESSION_STATUS_COLORS, SESSION_STATUS_LABELS } from '../types'
+import AttentionBlock from '../components/dashboard/AttentionBlock'
 
 export default function DashboardPage() {
   const { profile } = useAuth()
@@ -68,6 +69,8 @@ export default function DashboardPage() {
           <div className="stat-value">{upcomingSessions.length}</div>
         </div>
       </div>
+
+      <AttentionBlock />
 
       <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 20 }}>
         {/* Upcoming sessions */}

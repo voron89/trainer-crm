@@ -144,8 +144,12 @@ async function buildDayDigest(trainerId: string, offsetDays = 0) {
   return { count: sessions.length, waiting, text }
 }
 
+// Пороги «требует внимания» — те же, что в CRM: src/lib/attention.js
+const LOW_BALANCE_LIMIT = 2
+const COACHING_DAYS_LIMIT = 5
+
 /**
- * Онлайн-ведение, которое закончилось или заканчивается в ближайшие 3 дня.
+ * Онлайн-ведение, которое закончилось или заканчивается в ближайшие 5 дней.
  * Для утренней сводки тренеру.
  */
 async function coachingAlerts(trainerId: string) {
@@ -155,6 +159,7 @@ async function coachingAlerts(trainerId: string) {
     .eq('trainer_id', trainerId)
     .eq('client_type', 'online_coaching')
     .eq('status', 'active')
+    .eq('free_of_charge', false)
   if (!clients?.length) return ''
 
   const { data: pays } = await admin
@@ -169,7 +174,7 @@ async function coachingAlerts(trainerId: string) {
   for (const c of clients) {
     const until = (pays ?? []).filter((p: any) => p.client_id === c.id).map((p: any) => p.period_end).sort().pop()
     const days = until ? Math.round((Date.parse(until) - Date.parse(today)) / 86400000) : null
-    if (days != null && days > 3) continue
+    if (days != null && days > COACHING_DAYS_LIMIT) continue
     const [y, m, d] = (until ?? '').split('-')
     const label = days == null ? 'не оплачено'
       : days < 0 ? `закончилось ${d}.${m}`
@@ -425,6 +430,45 @@ async function debtAlerts(trainerId: string) {
   return `💸 <b>Не оплачено</b>\n${lines.join('\n')}`
 }
 
+// Длинный список обрезаем: у сообщения Telegram предел 4096 знаков
+const MAX_LINES = 15
+const listOf = (title: string, lines: string[]) => {
+  if (!lines.length) return ''
+  const rest = lines.length - MAX_LINES
+  return `${title}\n${lines.slice(0, MAX_LINES).join('\n')}${rest > 0 ? `\n… и ещё ${rest}` : ''}`
+}
+
+// Пакет заканчивается: остаток 0–2 без долга. У «без оплаты» остаток NULL — фильтр их отсекает.
+async function lowBalanceAlerts(trainerId: string) {
+  const { data } = await admin.from('client_session_balance')
+    .select('full_name, sessions_remaining')
+    .eq('trainer_id', trainerId).eq('status', 'active').neq('client_type', 'online_coaching')
+    .eq('sessions_unpaid', 0).gte('sessions_remaining', 0).lte('sessions_remaining', LOW_BALANCE_LIMIT)
+    .order('sessions_remaining').order('full_name')
+  return listOf('🎟 <b>Заканчивается пакет</b>', ((data ?? []) as any[]).map(b =>
+    `• ${esc(b.full_name)} — ${b.sessions_remaining > 0 ? `осталось ${b.sessions_remaining} тр.` : 'тренировок не осталось'}`))
+}
+
+// Оплаченные тренировки есть, а впереди ни одной запланированной
+async function noScheduleAlerts(trainerId: string) {
+  const { data: paid } = await admin.from('client_session_balance')
+    .select('client_id, full_name, sessions_remaining')
+    .eq('trainer_id', trainerId).eq('status', 'active').neq('client_type', 'online_coaching')
+    .gt('sessions_remaining', 0).order('full_name')
+  if (!paid?.length) return ''
+
+  // По одной будущей тренировке на клиента: весь список мог бы не влезть в ответ базы
+  const { data: clients, error } = await admin.from('clients')
+    .select('id, schedule(id)')
+    .eq('trainer_id', trainerId).eq('status', 'active')
+    .eq('schedule.status', 'planned').gt('schedule.scheduled_at', new Date().toISOString())
+    .limit(1, { foreignTable: 'schedule' })
+  if (error) { console.error('noScheduleAlerts:', error.message); return '' } // не выдаём сбой за пустое расписание
+  const planned = new Set((clients as any[]).filter(c => c.schedule.length).map(c => c.id))
+  return listOf('🗓 <b>Нет будущих тренировок</b>', (paid as any[]).filter(b => !planned.has(b.client_id))
+    .map(b => `• ${esc(b.full_name)} — оплачено ещё ${b.sessions_remaining} тр.`))
+}
+
 async function runMorning() {
   if (kyivHour() !== MORNING_HOUR) return { skipped: 'not morning' }
 
@@ -452,8 +496,11 @@ async function runMorning() {
     const digest = await buildDayDigest(t.id, 0)
     const coaching = await coachingAlerts(t.id)
     const debts = await debtAlerts(t.id)
-    if (!digest.count && !coaching && !debts) continue // ни тренировок, ни новостей — не беспокоим
-    const parts = [digest.count ? digest.text : '', coaching, debts].filter(Boolean)
+    const low = await lowBalanceAlerts(t.id)
+    const empty = await noScheduleAlerts(t.id)
+    // Порядок разделов — как в блоке «Требуют внимания» в CRM
+    const parts = [digest.count ? digest.text : '', debts, coaching, low, empty].filter(Boolean)
+    if (!parts.length) continue // ни тренировок, ни новостей — не беспокоим
     await send(t.telegram_chat_id, `☀️ Доброе утро!\n\n${parts.join('\n\n')}`)
     sent++
   }

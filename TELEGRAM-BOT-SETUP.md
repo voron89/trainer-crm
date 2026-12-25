@@ -37,6 +37,7 @@
    supabase functions deploy tg-cron --no-verify-jwt
    ```
    Или через панель: Edge Functions → Deploy new function → Via editor. Взять однофайловые сборки из `supabase/functions/_bundles/`, Verify JWT выключить.
+   После правок `tg-bot`, `tg-cron` или `_shared` сборки обновляет `node scripts/bundle-functions.mjs`.
 3. Выполнить `sql/03_telegram_bot.sql` в SQL Editor.
 4. Зарегистрировать вебхук и меню команд. Достаточно открыть в браузере
    `https://lejlmcxmakovejlgupcu.supabase.co/functions/v1/tg-cron?job=setup`.
