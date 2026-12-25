@@ -6,6 +6,7 @@ import { supabase } from '../../lib/supabase'
 import { Plus, Trash2, CreditCard, Building2, TrendingUp, Save } from 'lucide-react'
 import { format, startOfMonth, endOfMonth, startOfYear, endOfYear, subMonths, addMonths, addDays, differenceInCalendarDays } from 'date-fns'
 import { PAYMENT_STATUS_LABELS, PACKAGE_SIZES, isOnline } from '../../types'
+import { COACHING_DAYS_LIMIT } from '../../lib/attention'
 
 const STATUS_BADGE = { paid: 'badge-green', pending: 'badge-yellow', overdue: 'badge-red' }
 const PRICE_OPTIONS = [400, 500, 600]
@@ -191,7 +192,7 @@ export default function PaymentsTab({ clientId, client = null }) {
     <div>
       {/* ── ОНЛАЙН-ВЕДЕНИЕ: ПЕРИОД ──────────────────────────────── */}
       {coaching && (
-        <div className="stat-card" style={{ marginBottom: 24, borderColor: coachingDaysLeft == null || coachingDaysLeft < 0 ? 'var(--danger)' : coachingDaysLeft <= 5 ? 'var(--warning)' : 'var(--border)' }}>
+        <div className="stat-card" style={{ marginBottom: 24, borderColor: coachingDaysLeft == null || coachingDaysLeft < 0 ? 'var(--danger)' : coachingDaysLeft <= COACHING_DAYS_LIMIT ? 'var(--warning)' : 'var(--border)' }}>
           <div className="stat-label">Онлайн-ведение</div>
           {coachingUntil ? (
             <>
