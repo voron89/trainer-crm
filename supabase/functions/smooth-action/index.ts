@@ -293,6 +293,18 @@ serve(async (req) => {
         const { data: existingProfile } = existing
           ? await supabase.from('profiles').select('role').eq('id', existing.id).single()
           : { data: null }
+        // И пароль клиента другого тренера тоже: иначе, зная логин,
+        // можно было бы войти в чужой кабинет. Не смогли проверить — отказываем.
+        if (existing) {
+          const [byProfile, byLogin] = await Promise.all([
+            supabase.from('clients').select('trainer_id').eq('profile_id', existing.id),
+            supabase.from('clients').select('trainer_id').eq('login_email', email),
+          ])
+          if (byProfile.error || byLogin.error) throw new Error('Не удалось проверить клиента, попробуйте ещё раз')
+          if ([...byProfile.data, ...byLogin.data].some((c: any) => c.trainer_id !== callerId)) {
+            return reply({ ok: false, error: 'Этот логин занят клиентом другого тренера' }, 403)
+          }
+        }
         if (existing && existingProfile?.role !== 'trainer') {
           await supabase.auth.admin.updateUserById(existing.id, { password, email_confirm: true })
           userData = { user: existing }
