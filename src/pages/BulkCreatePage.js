@@ -149,11 +149,13 @@ export default function BulkCreatePage() {
       const text = `Добрий день, ${client.full_name}! 👋\n\nВаш доступ в особистий кабінет тренера:\n🔗 ${PUBLIC_URL}/login\n📧 Логін: ${email}\n🔑 Пароль: ${password}\n\n📘 Як користуватися кабінетом:\n${CLIENT_GUIDE_URL}`
 
       const { data: { session } } = await supabase.auth.getSession()
-      await fetch(`${process.env.REACT_APP_SUPABASE_URL}/functions/v1/smooth-action`, {
+      const res = await fetch(`${process.env.REACT_APP_SUPABASE_URL}/functions/v1/smooth-action`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${session?.access_token}` },
-        body: JSON.stringify({ type: 'send_message', data: { chat_id: telegram, text } }),
+        body: JSON.stringify({ type: 'send_message', data: { client_id: client.id, text } }),
       })
+      const data = await res.json()
+      if (!data.ok) throw new Error(data.error)
       alert(`✅ Надіслано в Telegram ${telegram}`)
     } catch(e) {
       alert('Помилка відправки')

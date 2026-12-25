@@ -77,7 +77,7 @@ export default function NotificationsPage() {
           headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${authSession?.access_token}` },
           body: JSON.stringify({
             type: 'remind_client',
-            data: { client_chat_id: s.clients.telegram_chat_id, client_name: s.clients.full_name, time, duration: s.duration_minutes }
+            data: { client_id: s.clients.id, client_name: s.clients.full_name, time, duration: s.duration_minutes }
           })
         })
         count++
@@ -107,7 +107,7 @@ export default function NotificationsPage() {
           headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${authSession?.access_token}` },
           body: JSON.stringify({
             type: 'remind_payment',
-            data: { client_chat_id: b.clients.telegram_chat_id, client_name: b.full_name, remaining: b.sessions_remaining }
+            data: { client_id: b.client_id, client_name: b.full_name, remaining: b.sessions_remaining }
           })
         })
         count++

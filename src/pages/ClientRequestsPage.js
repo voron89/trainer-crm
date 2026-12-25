@@ -123,20 +123,19 @@ export default function ClientRequestsPage() {
         if (req.telegram) {
           const { data: clientData } = await supabase
             .from('clients')
-            .select('telegram_chat_id')
+            .select('id, telegram_chat_id')
             .eq('trainer_id', profile.id)
             .eq('full_name', req.full_name)
             .single()
           
-          const chatId = clientData?.telegram_chat_id
-          if (chatId) {
+          if (clientData?.telegram_chat_id) {
             const { data: { session: authSess } } = await supabase.auth.getSession()
             await fetch(`${process.env.REACT_APP_SUPABASE_URL}/functions/v1/smooth-action`, {
               method: 'POST',
               headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${authSess?.access_token}` },
               body: JSON.stringify({
                 type: 'approved_client',
-                data: { client_chat_id: chatId, client_name: req.full_name, login_url: loginUrl, login_email: emailToUse, login_password: password, guide_url: CLIENT_GUIDE_URL }
+                data: { client_id: clientData.id, client_name: req.full_name, login_url: loginUrl, login_email: emailToUse, login_password: password, guide_url: CLIENT_GUIDE_URL }
               })
             })
           }
