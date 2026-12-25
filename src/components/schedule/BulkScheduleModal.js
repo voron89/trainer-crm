@@ -17,6 +17,8 @@ const WEEKDAYS = [
   { day: 0, label: 'Вс' },
 ]
 const WEEK_OPTIONS = [1, 2, 4, 8, 12]
+const COUNT_OPTIONS = [4, 8, 12, 16]
+const MAX_COUNT = 60
 
 function atLocalTime(date, time) {
   const [hh, mm] = time.split(':').map(Number)
@@ -29,7 +31,9 @@ export default function BulkScheduleModal({ clients = [], clientId = null, onClo
   const [client, setClient] = useState(clientId || '')
   const [days, setDays] = useState({})            // { 1: '10:00', 3: '10:00' }
   const [startDate, setStartDate] = useState(format(new Date(), 'yyyy-MM-dd'))
+  const [mode, setMode] = useState('weeks')       // срок серии: 'weeks' или 'count'
   const [weeks, setWeeks] = useState('4')
+  const [count, setCount] = useState('8')
   const [duration, setDuration] = useState('60')
   const [skipped, setSkipped] = useState({})      // даты, с которых сняли галочку
   const [busy, setBusy] = useState([])            // занятые интервалы тренера
@@ -45,13 +49,16 @@ export default function BulkScheduleModal({ clients = [], clientId = null, onClo
 
   // Все даты серии
   const slots = useMemo(() => {
-    const w = Math.min(Math.max(Number(weeks) || 0, 0), 52)
+    const byCount = mode === 'count'
+    const n = Math.min(Number(count) || 0, MAX_COUNT)
+    // По количеству идём до нужного числа тренировок, но не дальше года
+    const w = byCount ? (n ? 53 : 0) : Math.min(Math.max(Number(weeks) || 0, 0), 52)
     if (!startDate || !w || !Object.keys(days).length) return []
     const [y, m, d] = startDate.split('-').map(Number)
     const start = new Date(y, m - 1, d)
     const now = new Date()
     const out = []
-    for (let i = 0; i < w * 7; i++) {
+    for (let i = 0; i < w * 7 && !(byCount && out.length >= n); i++) {
       const date = addDays(start, i)
       const time = days[date.getDay()]
       if (!time) continue
@@ -60,7 +67,7 @@ export default function BulkScheduleModal({ clients = [], clientId = null, onClo
       out.push({ key: at.toISOString(), at })
     }
     return out
-  }, [startDate, weeks, days])
+  }, [startDate, mode, weeks, count, days])
 
   // Занятое время тренера на период серии — для пометки пересечений
   useEffect(() => {
@@ -160,21 +167,30 @@ export default function BulkScheduleModal({ clients = [], clientId = null, onClo
           </div>
         )}
 
-        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: 10 }}>
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(140px, 1fr))', gap: 10 }}>
           <div className="form-group">
             <label className="form-label">С даты</label>
             <input className="form-input" type="date" value={startDate} onChange={e => setStartDate(e.target.value)} />
           </div>
           <div className="form-group">
-            <label className="form-label">Недель</label>
-            <input className="form-input" type="text" inputMode="numeric" value={weeks}
+            <div className="form-label" style={{ display: 'flex', gap: 8 }}>
+              {[['weeks', 'Недель'], ['count', 'Тренировок']].map(([id, label]) => (
+                <button type="button" key={id} aria-pressed={mode === id} onClick={() => setMode(id)}
+                  style={{
+                    background: 'none', border: 'none', padding: 0, font: 'inherit', cursor: 'pointer',
+                    color: mode === id ? 'var(--accent)' : 'inherit', textDecoration: mode === id ? 'none' : 'underline dotted',
+                  }}>{label}</button>
+              ))}
+            </div>
+            <input className="form-input" type="text" inputMode="numeric" value={mode === 'count' ? count : weeks}
+              aria-label={mode === 'count' ? 'Количество тренировок' : 'Количество недель'}
               onFocus={e => e.target.select()}
-              onChange={e => setWeeks(e.target.value.replace(/\D/g, ''))} />
+              onChange={e => (mode === 'count' ? setCount : setWeeks)(e.target.value.replace(/\D/g, ''))} />
             <div style={{ display: 'flex', gap: 4, marginTop: 6, flexWrap: 'wrap' }}>
-              {WEEK_OPTIONS.map(n => (
+              {(mode === 'count' ? COUNT_OPTIONS : WEEK_OPTIONS).map(n => (
                 <button type="button" key={n} className="btn btn-secondary btn-sm"
-                  style={{ padding: '2px 8px', fontSize: 12, opacity: Number(weeks) === n ? 1 : 0.6 }}
-                  onClick={() => setWeeks(String(n))}>{n === 4 ? 'месяц' : n}</button>
+                  style={{ padding: '2px 8px', fontSize: 12, opacity: Number(mode === 'count' ? count : weeks) === n ? 1 : 0.6 }}
+                  onClick={() => (mode === 'count' ? setCount : setWeeks)(String(n))}>{mode === 'weeks' && n === 4 ? 'месяц' : n}</button>
               ))}
             </div>
           </div>
