@@ -11,12 +11,14 @@
 //     (📌 упражнения, «вес х повторы») → отчёт по тренировке; оба видны в CRM
 //   любое другое сообщение клиента — в чат CRM и тренеру
 //   тренер отвечает («Ответить») на сообщение клиента — ответ уходит в чат и клиенту
+//   тренер пишет «Иванов 8 тренировок пн чт 19:00» — черновик серии с кнопками (series.ts)
 //
 // Деплой без проверки JWT — Telegram его не передаёт, вместо этого
 // проверяется секрет вебхука (выводится из токена бота, см. _shared):
 //   supabase functions deploy tg-bot --no-verify-jwt
 
 import { admin, tg, send, esc, fmtTime, fmtDate, buildDayDigest, webhookSecret, botConfigured, notifyTrainerReport, workoutStats, downloadTgFile, deliverChat, chatLink, TZ, CRM_URL } from '../_shared/telegram.ts'
+import { handleSeriesText, handleSeriesButton, SERIES_HELP } from './series.ts'
 
 const RESPONSE_TEXT: Record<string, { client: string; trainer: string }> = {
   confirmed: { client: '✅ Отлично, жду тебя!', trainer: '✅ подтвердил(а)' },
@@ -113,7 +115,7 @@ async function handleStart(chatId: string, payload: string) {
     return send(chatId,
       `✅ Готово, ${esc(trainer.full_name)}! Чат привязан к CRM.\n\n` +
       `Каждое утро в ${Deno.env.get('TG_MORNING_HOUR') ?? 8}:00 пришлю план на день.\n` +
-      `/today — тренировки сегодня\n/tomorrow — завтра`)
+      `/today — тренировки сегодня\n/tomorrow — завтра\n/help — как поставить тренировки прямо отсюда`)
   }
 
   return send(chatId, '👋 Это бот тренера. Чтобы подключиться, открой ссылку, которую прислал тренер.')
@@ -124,6 +126,11 @@ async function handleStart(chatId: string, payload: string) {
 async function handleCallback(cb: any) {
   const chatId = String(cb.message?.chat?.id ?? '')
   const [kind, scheduleId, response] = String(cb.data ?? '').split(':')
+
+  if (kind === 'd') {
+    const trainer = await findTrainer(chatId)
+    return handleSeriesButton(cb, trainer?.id ?? null, scheduleId, response ?? '')
+  }
 
   if (kind !== 'r' || !RESPONSE_TEXT[response]) {
     return tg('answerCallbackQuery', { callback_query_id: cb.id })
@@ -292,7 +299,13 @@ async function handleMessage(msg: any) {
     if (text.startsWith('/tomorrow')) return send(chatId, (await buildDayDigest(trainer.id, 1)).text)
     const replied = await trainerReply(chatId, trainer.id, msg)
     if (replied) return
-    return send(chatId, '/today — тренировки сегодня\n/tomorrow — завтра\n\nЧтобы ответить клиенту, нажми «Ответить» на сообщение с его именем и ссылкой.')
+    try {
+      if (await handleSeriesText(chatId, trainer.id, msg)) return
+    } catch (e) {
+      console.error('series:', e)
+      return send(chatId, 'Не получилось обработать команду, в расписании ничего не изменилось. Попробуй ещё раз.')
+    }
+    return send(chatId, `${SERIES_HELP}\n\n/today — тренировки сегодня\n/tomorrow — завтра\n\nЧтобы ответить клиенту, нажми «Ответить» на сообщение с его именем и ссылкой.`)
   }
 
   const client = await findClient(chatId)
