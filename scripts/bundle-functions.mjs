@@ -4,12 +4,18 @@ import { readFileSync, writeFileSync } from 'node:fs'
 
 const dir = new URL('../supabase/functions/', import.meta.url)
 const read = f => readFileSync(new URL(f, dir), 'utf8').replace(/\r\n/g, '\n')
-const shared = read('_shared/telegram.ts').replace(/^export /gm, '').trim()
+const FILES = {
+  'tg-bot': ['_shared/telegram.ts', '_shared/schedule-text.ts', 'tg-bot/series.ts', 'tg-bot/index.ts'],
+  'tg-cron': ['_shared/telegram.ts', 'tg-cron/index.ts'],
+}
+// Свои модули идут в одном файле подряд: импорты между ними и слово export не нужны
+const inline = f => read(f)
+  .replace(/^import \{[^}]*\} from '\.\.?\/[^']*'\n/gm, '')
+  .replace(/^export /gm, '').trim()
 
-for (const name of ['tg-bot', 'tg-cron']) {
-  const index = read(`${name}/index.ts`).replace(/^import \{[^}]*\} from '\.\.\/_shared\/telegram\.ts'\n/m, '').trim()
+for (const [name, files] of Object.entries(FILES)) {
   writeFileSync(new URL(`_bundles/${name}.ts`, dir),
     `// ${name} — однофайловая сборка для редактора Supabase\n` +
-    `// Исходники: supabase/functions/${name}/index.ts + _shared/telegram.ts\n\n` +
-    `${shared}\n\n// ${'═'.repeat(60)}\n\n${index}\n`)
+    `// Исходники: supabase/functions/${[...files].reverse().join(' + ').replace(/^\S+\/index.ts/, `${name}/index.ts`)}\n\n` +
+    `${files.map(inline).join(`\n\n// ${'═'.repeat(60)}\n\n`)}\n`)
 }
